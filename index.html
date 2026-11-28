@@ -9582,11 +9582,16 @@
 
   // ---------- UI wiring: size ----------
   function syncSizeButtons() {
+    let anySizeActive = false;
     [...sizeSelect.children].forEach(btn => {
       const isActive = btn.dataset.size === state.sizeKey;
       btn.classList.toggle('active', isActive);
-      if (isActive) sizeRevealLabel.textContent = btn.childNodes[0].textContent.trim();
+      if (isActive) { anySizeActive = true; sizeRevealLabel.textContent = btn.childNodes[0].textContent.trim(); }
     });
+    // After sign-in/out the choice is cleared; without this the label kept
+    // showing the previous size ("Medium") although nothing was selected or
+    // generated, which left "Enter the maze" disabled for no visible reason.
+    if (!anySizeActive) sizeRevealLabel.textContent = 'Choose a size';
     customSizePanel.classList.toggle('show', state.sizeKey === 'custom');
     levelPanel.classList.toggle('show', state.sizeKey === 'level');
     dailyPanel.classList.toggle('show', state.sizeKey === 'daily');
@@ -10091,6 +10096,14 @@
         syncSizeButtons();
         buildThemeSelect();
         buildCharSelect();
+        // Fresh session (e.g. right after signing in) with nothing chosen:
+        // start on Medium — the same thing tapping "Medium" does — so the
+        // Enter-the-maze button is usable immediately. Tapping another size
+        // still replaces it.
+        if (!state.mazeReady && !state.sizeKey && SIZES.medium) {
+          applyNewMaze(SIZES.medium.cols, SIZES.medium.rows, 'medium');
+          syncSizeButtons();
+        }
       } catch (err) {
         console.error('Setup screen render error:', err);
       } finally {
