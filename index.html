@@ -226,7 +226,7 @@
        once you hit the edge of a scrollable maze — both are what caused
        the full page to shift on a swipe. Panning within a maze that's
        bigger than its viewport still works via touchmove as normal. */
-    touch-action: pan-x pan-y;
+    touch-action: none;
     overscroll-behavior: contain;
   }
   .maze-scroll.fits { display: flex; justify-content: center; touch-action: none; }
@@ -264,7 +264,7 @@
     transition: background 0.15s, transform 0.05s;
   }
 
-  .dpad button:hover { background: #2B3448; }
+  @media (hover: hover) and (pointer: fine) { .dpad button:hover { background: color-mix(in srgb, var(--stone-light) 78%, var(--teal)); } }
   .dpad button:active { transform: scale(0.92); }
   .dpad button:focus-visible { outline: 2px solid var(--teal); outline-offset: 2px; }
 
@@ -1733,6 +1733,15 @@
     transition: opacity 0.4s ease;
   }
   .theme-crossfade-img.fade-out { opacity: 0; }
+
+  /* ---------- Phone controls ---------- */
+  button { touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
+  .dpad button { touch-action: none; }
+  @media (pointer: coarse) {
+    .dpad { grid-template-columns: repeat(3, 62px); grid-template-rows: repeat(3, 62px); gap: 8px; }
+    .dpad button { font-size: 20px; border-radius: 12px; }
+    .dpad button:active { background: color-mix(in srgb, var(--teal) 30%, var(--stone-light)); }
+  }
 </style>
 </head>
 <body>
@@ -2188,7 +2197,7 @@
     <div class="maze-panel">
       <div class="mini-map" id="miniMapWrap" aria-hidden="true"><canvas id="miniMapCanvas"></canvas></div>
       <div class="maze-scroll" id="mazeScroll"><canvas id="mazeCanvas"></canvas></div>
-      <p class="zoom-hint" id="zoomHint">This maze is bigger than the view — scroll or drag inside it to look around. Every cell stays a fixed size so the path is always visible.</p>
+      <p class="zoom-hint" id="zoomHint">This maze is bigger than the view — scroll (or drag with two fingers on a phone) inside it to look around. Every cell stays a fixed size so the path is always visible.</p>
       <div class="dpad" aria-label="Movement controls">
         <button class="up" aria-label="Move up" data-dir="up">▲</button>
         <button class="left" aria-label="Move left" data-dir="left">◀</button>
@@ -5001,35 +5010,58 @@
   // right after by the move's own scrollToPlayer() call.
   function attachSwipeControls(el, onSwipe) {
     if (!el) return;
-    const MIN_DISTANCE = 28;   // px — shorter than this reads as a tap, not a swipe
-    const MAX_DURATION = 600;  // ms — longer than this reads as a drag/pan, not a swipe
-    let startX = 0, startY = 0, startT = 0, tracking = false;
+    const MIN_DISTANCE = 22;   // px of finger travel that counts as a swipe
+    let startX = 0, startY = 0, tracking = false, fired = false, panning = false, lastMidX = 0, lastMidY = 0;
+    // The element owns every touch on it. Without this the browser grabs the
+    // gesture for page/maze scrolling and cancels it, so swipes on a maze
+    // bigger than its box never arrived at all.
+    el.style.touchAction = 'none';
+    const mid = (e) => ({
+      x: (e.touches[0].clientX + e.touches[1].clientX) / 2,
+      y: (e.touches[0].clientY + e.touches[1].clientY) / 2
+    });
+    const dirOf = (dx, dy) => Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? 'E' : 'W') : (dy > 0 ? 'S' : 'N');
 
     el.addEventListener('touchstart', (e) => {
-      if (e.touches.length !== 1) { tracking = false; return; }
-      const t = e.touches[0];
-      startX = t.clientX;
-      startY = t.clientY;
-      startT = Date.now();
-      tracking = true;
+      if (e.touches.length >= 2) {            // two fingers = look around, never a move
+        tracking = false; panning = true;
+        const m = mid(e); lastMidX = m.x; lastMidY = m.y;
+        return;
+      }
+      panning = false; fired = false; tracking = true;
+      startX = e.touches[0].clientX;
+      startY = e.touches[0].clientY;
     }, { passive: true });
+
+    el.addEventListener('touchmove', (e) => {
+      if (e.cancelable) e.preventDefault();   // keep the page from scrolling under a swipe
+      if (e.touches.length >= 2) {
+        const m = mid(e);
+        if (!panning) { panning = true; lastMidX = m.x; lastMidY = m.y; }
+        el.scrollLeft -= m.x - lastMidX;
+        el.scrollTop -= m.y - lastMidY;
+        lastMidX = m.x; lastMidY = m.y;
+        tracking = false;
+        return;
+      }
+      if (!tracking || fired || panning) return;
+      const dx = e.touches[0].clientX - startX;
+      const dy = e.touches[0].clientY - startY;
+      if (Math.max(Math.abs(dx), Math.abs(dy)) < MIN_DISTANCE) return;
+      fired = true;                            // one swipe = one step, fired as soon as it is clear
+      onSwipe(dirOf(dx, dy));
+    }, { passive: false });
 
     el.addEventListener('touchend', (e) => {
-      if (!tracking) return;
-      tracking = false;
-      const t = e.changedTouches[0];
-      if (!t) return;
-      const dx = t.clientX - startX;
-      const dy = t.clientY - startY;
-      const dt = Date.now() - startT;
-      if (dt > MAX_DURATION) return;
-      const absX = Math.abs(dx), absY = Math.abs(dy);
-      if (Math.max(absX, absY) < MIN_DISTANCE) return;
-      const dir = absX > absY ? (dx > 0 ? 'E' : 'W') : (dy > 0 ? 'S' : 'N');
-      onSwipe(dir);
+      if (tracking && !fired && !panning && e.changedTouches[0]) {
+        const dx = e.changedTouches[0].clientX - startX;
+        const dy = e.changedTouches[0].clientY - startY;
+        if (Math.max(Math.abs(dx), Math.abs(dy)) >= MIN_DISTANCE) onSwipe(dirOf(dx, dy));
+      }
+      if (e.touches.length === 0) { tracking = false; fired = false; panning = false; }
     }, { passive: true });
 
-    el.addEventListener('touchcancel', () => { tracking = false; }, { passive: true });
+    el.addEventListener('touchcancel', () => { tracking = false; fired = false; panning = false; }, { passive: true });
   }
 
   // ---------- Finish sequence ----------
@@ -5994,6 +6026,34 @@
 
   function isLightMode() { return state.mode === 'light'; }
 
+  // Blends two #rrggbb colours (t = 0 -> a, t = 1 -> b).
+  function mixHex(a, b, t) {
+    const pa = parseInt(a.slice(1), 16), pb = parseInt(b.slice(1), 16);
+    return '#' + [16, 8, 0].map(sh => {
+      const v = Math.round(((pa >> sh) & 255) * (1 - t) + ((pb >> sh) & 255) * t);
+      return v.toString(16).padStart(2, '0');
+    }).join('');
+  }
+
+  // The colours the maze canvases draw with. Dark mode uses the active cave
+  // theme as-is. Light mode keeps that theme's accents (trail, torch, emoji)
+  // but swaps the dark floor for the page's cream stone tone (with a faint
+  // tint of the theme) and deepens the walls so they read on a light floor.
+  function activeCanvas() {
+    const base = currentTheme().canvas;
+    if (!isLightMode()) return base;
+    const cache = activeCanvas.cache || (activeCanvas.cache = {});
+    const key = state.theme;
+    if (!cache[key]) {
+      cache[key] = Object.assign({}, base, {
+        mazeBg: mixHex(LIGHT_MODE_VARS['--stone'], base.mazeBg, 0.10),
+        wall: mixHex(base.wall, '#1F2430', 0.35),
+        border: mixHex(base.border, '#1F2430', 0.25)
+      });
+    }
+    return cache[key];
+  }
+
   // Re-applies the light overrides on top of whatever the active maze theme
   // just set, since applyTheme() rewrites those same CSS variables from
   // theme.vars every time it runs. Call this after any theme switch.
@@ -6003,6 +6063,8 @@
       document.documentElement.style.setProperty(key, target[key]);
     });
     document.documentElement.classList.toggle('light', isLightMode());
+    const metaTheme = document.querySelector('meta[name="theme-color"]');
+    if (metaTheme) metaTheme.setAttribute('content', isLightMode() ? LIGHT_MODE_VARS['--bg'] : currentTheme().vars['--bg']);
     if (modeToggleBtn) {
       modeToggleBtn.textContent = isLightMode() ? '☀️' : '🌙';
       const label = isLightMode() ? 'Switch to dark mode' : 'Switch to light mode';
@@ -6014,6 +6076,8 @@
   function applyMode(mode) {
     state.mode = mode === 'light' ? 'light' : 'dark';
     applyModeOverrides();
+    try { draw(); } catch (e) { /* canvas not ready yet — first draw will use the right palette */ }
+    try { if (typeof replayOverlay !== 'undefined' && replayOverlay.classList.contains('show')) renderReplayFrame(); } catch (e) { /* replay not open */ }
     try { localStorage.setItem(MODE_STORAGE_KEY, state.mode); } catch (e) { /* storage unavailable — mode still applies for this session */ }
   }
 
@@ -6164,7 +6228,7 @@
   let charBounceStart = 0;
   function draw() {
     const w = canvas.width, h = canvas.height;
-    const themeCanvas = currentTheme().canvas;
+    const themeCanvas = activeCanvas();
 
     // A brief camera shake at the very start of a fall — decays over the
     // first third of the animation, nothing outside that window.
@@ -6666,6 +6730,7 @@
     const boosted = performance.now() < state.visionBoostUntil;
     const radius = FOG_LIT_RADIUS + (boosted ? TORCH_VISION_BOOST : 0);
     const peekSet = new Set((state.peekCells || []).map(c => `${c.x},${c.y}`));
+    const fogRgb = isLightMode() ? '222,216,200' : '4,6,10';
     ctx.save();
     for (let y = 0; y < state.rows; y++) {
       for (let x = 0; x < state.cols; x++) {
@@ -6673,7 +6738,7 @@
         if (Math.sqrt(dx * dx + dy * dy) <= radius) continue;
         if (peekSet.has(`${x},${y}`)) continue;
         const visited = state.trail.has(`${x},${y}`);
-        ctx.fillStyle = visited ? `rgba(4,6,10,${FOG_MEMORY_ALPHA})` : `rgba(4,6,10,${FOG_UNKNOWN_ALPHA})`;
+        ctx.fillStyle = visited ? `rgba(${fogRgb},${FOG_MEMORY_ALPHA})` : `rgba(${fogRgb},${FOG_UNKNOWN_ALPHA})`;
         ctx.fillRect(x * cellSize, y * cellSize, cellSize, cellSize);
       }
     }
@@ -6687,7 +6752,7 @@
   function drawMiniMap() {
     if (!mazeOverflows) { miniMapWrap.classList.remove('show'); return; }
     miniMapWrap.classList.add('show');
-    const themeCanvas = currentTheme().canvas;
+    const themeCanvas = activeCanvas();
     const mw = miniMapCanvas.width, mh = miniMapCanvas.height;
     miniMapCtx.clearRect(0, 0, mw, mh);
     miniMapCtx.fillStyle = themeCanvas.mazeBg;
@@ -8879,7 +8944,7 @@
     const { record, cells, steps, stepIndex, cellSize } = replayState;
     const step = steps[stepIndex];
     const w = replayCanvas.width, h = replayCanvas.height;
-    const themeCanvas = currentTheme().canvas;
+    const themeCanvas = activeCanvas();
     replayCtx.clearRect(0, 0, w, h);
     replayCtx.fillStyle = themeCanvas.mazeBg;
     replayCtx.fillRect(0, 0, w, h);
@@ -9671,9 +9736,20 @@
   btnPause.addEventListener('click', doPause);
   btnResume.addEventListener('click', doResume);
 
+  // Move on pointerdown so a tap lands instantly on phones (no click delay,
+  // no dropped taps when mashing). click is kept only for keyboard activation
+  // and is ignored when it is just the echo of a pointerdown we already used.
   document.querySelectorAll('.dpad button[data-dir]').forEach(btn => {
+    const map = { up: 'N', down: 'S', left: 'W', right: 'E' };
+    let lastDown = 0;
+    btn.addEventListener('pointerdown', (e) => {
+      if (e.pointerType === 'mouse' && e.button !== 0) return;
+      lastDown = Date.now();
+      e.preventDefault();
+      tryMove(map[btn.dataset.dir]);
+    });
     btn.addEventListener('click', () => {
-      const map = { up: 'N', down: 'S', left: 'W', right: 'E' };
+      if (Date.now() - lastDown < 800) return;
       tryMove(map[btn.dataset.dir]);
     });
   });
