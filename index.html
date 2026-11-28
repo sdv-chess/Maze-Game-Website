@@ -1825,6 +1825,109 @@
     .maze-frame::before { inset: -10px; filter: blur(18px); }
   }
   @media (prefers-reduced-motion: reduce) { .maze-frame::after { animation: none; opacity: 0; } }
+
+  /* ================= Design polish pass =================
+     Everything below derives its colour from --teal / --violet, so each cave
+     theme restyles it automatically, in both dark and light mode. */
+
+  /* Card headings: accent tab + fading hairline */
+  .card h2 { display: flex; align-items: center; gap: 9px; }
+  .card h2::before {
+    content: ''; flex: none; width: 3px; height: 13px; border-radius: 2px;
+    background: linear-gradient(180deg, var(--teal), var(--violet));
+    box-shadow: 0 0 9px color-mix(in srgb, var(--teal) 55%, transparent);
+  }
+  .card h2::after {
+    content: ''; flex: 1; height: 1px; margin-left: 4px;
+    background: linear-gradient(90deg, color-mix(in srgb, var(--teal) 35%, transparent), transparent);
+  }
+
+  /* Primary buttons: lit gradient with an accent glow */
+  button.primary:not(.danger) {
+    background: linear-gradient(180deg, color-mix(in srgb, var(--teal) 82%, #fff) 0%, var(--teal) 100%);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.4),
+                0 6px 16px -7px color-mix(in srgb, var(--teal) 75%, transparent);
+  }
+  button.primary:not(.danger):hover:not(:disabled) {
+    filter: brightness(1.07);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.45),
+                0 8px 22px -6px color-mix(in srgb, var(--teal) 85%, transparent);
+  }
+
+  /* Action + power-up buttons: quiet glass keys that light up on hover */
+  .actions button.secondary, .peek-row button.secondary {
+    background: linear-gradient(180deg,
+      color-mix(in srgb, #fff 7%, var(--stone)), color-mix(in srgb, var(--stone) 92%, transparent));
+    border-color: color-mix(in srgb, var(--teal) 16%, var(--border));
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  }
+  .actions button.secondary:hover:not(:disabled), .peek-row button.secondary:hover:not(:disabled) {
+    border-color: color-mix(in srgb, var(--teal) 55%, var(--border));
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.1),
+                0 6px 18px -8px color-mix(in srgb, var(--teal) 60%, transparent);
+  }
+  html.light .actions button.secondary, html.light .peek-row button.secondary {
+    background: linear-gradient(180deg, rgba(255, 255, 255, 0.85), color-mix(in srgb, var(--stone) 70%, #fff));
+    box-shadow: inset 0 1px 0 #fff, 0 1px 2px rgba(60, 40, 20, 0.06);
+  }
+
+  /* D-pad: glass keys on a softly lit plate, glowing hub, glowing press */
+  .dpad {
+    padding: 12px; border-radius: 28px;
+    background: radial-gradient(circle at 50% 50%,
+      color-mix(in srgb, var(--teal) 13%, transparent), transparent 70%);
+  }
+  .dpad button {
+    border-radius: 14px;
+    color: color-mix(in srgb, var(--teal) 70%, var(--text));
+    background: linear-gradient(180deg,
+      color-mix(in srgb, #fff 11%, var(--stone-light)), var(--stone-light));
+    border-color: color-mix(in srgb, var(--teal) 26%, var(--border));
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.2), 0 4px 10px rgba(0, 0, 0, 0.22);
+  }
+  .dpad button:active {
+    background: color-mix(in srgb, var(--teal) 34%, var(--stone-light));
+    box-shadow: inset 0 2px 6px rgba(0, 0, 0, 0.3), 0 0 18px color-mix(in srgb, var(--teal) 55%, transparent);
+  }
+  .dpad .center {
+    opacity: 1;
+    background: radial-gradient(circle, color-mix(in srgb, var(--teal) 70%, transparent) 0 14%, transparent 17%),
+                radial-gradient(circle, color-mix(in srgb, var(--teal) 22%, transparent) 0 40%, transparent 44%);
+  }
+  html.light .dpad button {
+    background: linear-gradient(180deg, #fff, color-mix(in srgb, var(--stone) 70%, #fff));
+    box-shadow: inset 0 1px 0 #fff, 0 4px 10px rgba(60, 40, 20, 0.12);
+  }
+
+  /* Progress readouts as little inset chips */
+  #gamePanel .stats-row {
+    align-items: center; padding: 7px 11px; margin-bottom: 6px; border-radius: 10px;
+    background: color-mix(in srgb, var(--stone) 50%, transparent);
+    border: 1px solid color-mix(in srgb, var(--teal) 10%, transparent);
+  }
+  #gamePanel .stats-row:last-child { margin-bottom: 0; }
+  #gamePanel .stats-row .value { font-variant-numeric: tabular-nums; letter-spacing: 0.02em; }
+
+  /* Maze frame: brighter edge ring + inner vignette so the maze feels set into the glass */
+  .maze-frame .maze-scroll::before { content: none; }
+  .maze-frame {
+    border-image: none;
+    box-shadow:
+      inset 0 1px 0 rgba(255, 255, 255, 0.38),
+      inset 0 -1px 0 rgba(0, 0, 0, 0.2),
+      inset 0 0 0 1px color-mix(in srgb, var(--teal) 14%, transparent),
+      inset 0 0 30px color-mix(in srgb, var(--teal) 9%, transparent),
+      0 18px 40px -14px color-mix(in srgb, var(--teal) 42%, rgba(0, 0, 0, 0.5));
+  }
+  html.light .maze-frame {
+    box-shadow:
+      inset 0 1px 0 #fff,
+      inset 0 -1px 0 color-mix(in srgb, var(--teal) 18%, rgba(0, 0, 0, 0.05)),
+      inset 0 0 0 1px color-mix(in srgb, var(--teal) 14%, rgba(255, 255, 255, 0.4)),
+      inset 0 0 26px color-mix(in srgb, var(--teal) 8%, transparent),
+      0 16px 36px -14px color-mix(in srgb, var(--teal) 46%, rgba(60, 40, 20, 0.35));
+  }
+  .peek-row { gap: 8px; }
 </style>
 </head>
 <body>
