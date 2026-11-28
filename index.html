@@ -1779,17 +1779,6 @@
       radial-gradient(60% 70% at 100% 100%, color-mix(in srgb, var(--violet) 45%, transparent), transparent 70%);
     filter: blur(24px); opacity: 0.38; pointer-events: none;
   }
-  /* Slow light streak that glides across the glass */
-  .maze-frame::after {
-    content: ''; position: absolute; inset: 0; border-radius: inherit; pointer-events: none;
-    background: linear-gradient(115deg, transparent 38%, rgba(255, 255, 255, 0.20) 50%, transparent 62%);
-    background-size: 260% 100%; background-position: 130% 0;
-    animation: mazeFrameSheen 9s ease-in-out infinite;
-  }
-  @keyframes mazeFrameSheen {
-    0%, 55% { background-position: 130% 0; }
-    100% { background-position: -30% 0; }
-  }
   .maze-frame .maze-scroll {
     border-radius: 12px;
     box-shadow:
@@ -1811,10 +1800,6 @@
       0 14px 34px -14px color-mix(in srgb, var(--teal) 42%, rgba(60, 40, 20, 0.35));
   }
   html.light .maze-frame::before { opacity: 0.30; }
-  html.light .maze-frame::after {
-    background: linear-gradient(115deg, transparent 38%, rgba(255, 255, 255, 0.85) 50%, transparent 62%);
-    background-size: 260% 100%; background-position: 130% 0;
-  }
   html.light .maze-frame .maze-scroll {
     box-shadow:
       0 0 0 1px color-mix(in srgb, var(--teal) 38%, rgba(60, 40, 20, 0.12)),
@@ -1824,7 +1809,6 @@
     .maze-frame { padding: 8px; border-radius: 18px; }
     .maze-frame::before { inset: -10px; filter: blur(18px); }
   }
-  @media (prefers-reduced-motion: reduce) { .maze-frame::after { animation: none; opacity: 0; } }
 
   /* ================= Design polish pass =================
      Everything below derives its colour from --teal / --violet, so each cave
@@ -1928,6 +1912,23 @@
       0 16px 36px -14px color-mix(in srgb, var(--teal) 46%, rgba(60, 40, 20, 0.35));
   }
   .peek-row { gap: 8px; }
+
+  /* Frame border: a thin ring that runs from the theme's main colour to its
+     second accent — matching the theme, but contrasting with the floor. */
+  .maze-frame::after {
+    content: ''; position: absolute; inset: 0; border-radius: inherit; padding: 2px;
+    background: linear-gradient(135deg, var(--teal) 0%, var(--violet) 55%, var(--teal) 100%);
+    -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+    -webkit-mask-composite: xor;
+    mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
+    pointer-events: none; opacity: 0.92;
+  }
+  .maze-frame .maze-scroll {
+    box-shadow: 0 0 0 1px color-mix(in srgb, var(--violet) 55%, transparent), 0 8px 22px rgba(0, 0, 0, 0.30);
+  }
+  html.light .maze-frame .maze-scroll {
+    box-shadow: 0 0 0 1px color-mix(in srgb, var(--violet) 50%, rgba(60, 40, 20, 0.1)), 0 6px 18px rgba(60, 40, 20, 0.14);
+  }
 </style>
 </head>
 <body>
@@ -6233,23 +6234,38 @@
   // but swaps the dark floor for the page's cream stone tone (with a faint
   // tint of the theme) and deepens the walls so they read on a light floor.
   function activeCanvas() {
-    const base = currentTheme().canvas;
-    if (!isLightMode()) return base;
+    const theme = currentTheme();
+    const base = theme.canvas;
+    const light = isLightMode();
     const cache = activeCanvas.cache || (activeCanvas.cache = {});
-    const key = state.theme;
-    if (!cache[key]) {
-      // Warm cream floor with a whisper of the theme's own accent, so each
-      // cave theme still reads as itself without the floor going muddy grey.
-      const [tr, tg, tb] = base.torchRgb.split(',').map(n => Math.max(0, Math.min(255, parseInt(n, 10) || 0)));
-      const accent = '#' + [tr, tg, tb].map(n => n.toString(16).padStart(2, '0')).join('');
-      const floor = mixHex('#FAF7F0', accent, 0.07);
-      cache[key] = Object.assign({}, base, {
-        mazeBg: floor,
-        wall: mixHex(base.wall, floor, 0.10),
-        border: mixHex(base.border, floor, 0.05)
+    const key = state.theme + (light ? ':L' : ':D');
+    if (cache[key]) return cache[key];
+
+    const rgbOf = (hex) => [16, 8, 0].map(sh => (parseInt(hex.slice(1), 16) >> sh) & 255).join(',');
+    const teal = theme.vars['--teal'];       // the theme's main colour  -> the floor
+    const violet = theme.vars['--violet'];   // its second accent        -> the border
+    let val;
+    if (light) {
+      // Pale glass floor: cream washed with the theme colour, brighter at the
+      // top-left and deepening toward the bottom-right like a lit pane.
+      const deep = '#0B1220';
+      val = Object.assign({}, base, {
+        mazeBg: mixHex('#FBF9F3', teal, 0.20),
+        floorHi: 'rgba(255,255,255,0.55)',
+        floorLo: `rgba(${rgbOf(teal)},0.20)`,
+        wall: mixHex(teal, deep, 0.78),          // very dark shade of the theme hue
+        border: mixHex(violet, '#14110C', 0.45)  // contrasting, still on-theme
+      });
+    } else {
+      val = Object.assign({}, base, {
+        mazeBg: mixHex(base.mazeBg, teal, 0.13),
+        floorHi: 'rgba(255,255,255,0.06)',
+        floorLo: `rgba(${rgbOf(teal)},0.14)`,
+        border: mixHex(base.border, violet, 0.55)
       });
     }
-    return cache[key];
+    cache[key] = val;
+    return val;
   }
 
   // Re-applies the light overrides on top of whatever the active maze theme
@@ -6446,6 +6462,15 @@
 
     ctx.fillStyle = themeCanvas.mazeBg;
     ctx.fillRect(0, 0, w, h);
+    if (themeCanvas.floorHi) {
+      // Still glass-floor sheen: light catches the top-left, colour pools bottom-right.
+      const floorGrad = ctx.createLinearGradient(0, 0, w, h);
+      floorGrad.addColorStop(0, themeCanvas.floorHi);
+      floorGrad.addColorStop(0.5, 'rgba(255,255,255,0)');
+      floorGrad.addColorStop(1, themeCanvas.floorLo);
+      ctx.fillStyle = floorGrad;
+      ctx.fillRect(0, 0, w, h);
+    }
 
     ctx.save();
     state.trail.forEach(key => {
