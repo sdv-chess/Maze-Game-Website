@@ -1913,18 +1913,15 @@
   }
   .peek-row { gap: 8px; }
 
-  /* Frame border: a thin ring that runs from the theme's main colour to its
-     second accent — matching the theme, but contrasting with the floor. */
-  .maze-frame::after {
+  /* Light mode only — frame border: a thin ring that runs from the theme's main
+     colour to its second accent, matching the theme but contrasting with the floor. */
+  html.light .maze-frame::after {
     content: ''; position: absolute; inset: 0; border-radius: inherit; padding: 2px;
     background: linear-gradient(135deg, var(--teal) 0%, var(--violet) 55%, var(--teal) 100%);
     -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
     -webkit-mask-composite: xor;
     mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
     pointer-events: none; opacity: 0.92;
-  }
-  .maze-frame .maze-scroll {
-    box-shadow: 0 0 0 1px color-mix(in srgb, var(--violet) 55%, transparent), 0 8px 22px rgba(0, 0, 0, 0.30);
   }
   html.light .maze-frame .maze-scroll {
     box-shadow: 0 0 0 1px color-mix(in srgb, var(--violet) 50%, rgba(60, 40, 20, 0.1)), 0 6px 18px rgba(60, 40, 20, 0.14);
@@ -6237,15 +6234,16 @@
     const theme = currentTheme();
     const base = theme.canvas;
     const light = isLightMode();
+    if (!light) return base;   // dark mode keeps the cave theme's original colours
     const cache = activeCanvas.cache || (activeCanvas.cache = {});
-    const key = state.theme + (light ? ':L' : ':D');
+    const key = state.theme + ':L';
     if (cache[key]) return cache[key];
 
     const rgbOf = (hex) => [16, 8, 0].map(sh => (parseInt(hex.slice(1), 16) >> sh) & 255).join(',');
     const teal = theme.vars['--teal'];       // the theme's main colour  -> the floor
     const violet = theme.vars['--violet'];   // its second accent        -> the border
     let val;
-    if (light) {
+    {
       // Pale glass floor: cream washed with the theme colour, brighter at the
       // top-left and deepening toward the bottom-right like a lit pane.
       const deep = '#0B1220';
@@ -6255,13 +6253,6 @@
         floorLo: `rgba(${rgbOf(teal)},0.20)`,
         wall: mixHex(teal, deep, 0.78),          // very dark shade of the theme hue
         border: mixHex(violet, '#14110C', 0.45)  // contrasting, still on-theme
-      });
-    } else {
-      val = Object.assign({}, base, {
-        mazeBg: mixHex(base.mazeBg, teal, 0.13),
-        floorHi: 'rgba(255,255,255,0.06)',
-        floorLo: `rgba(${rgbOf(teal)},0.14)`,
-        border: mixHex(base.border, violet, 0.55)
       });
     }
     cache[key] = val;
