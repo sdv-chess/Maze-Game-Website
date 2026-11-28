@@ -1749,9 +1749,82 @@
     font-size: 16px; box-shadow: none; background: var(--stone); border-color: var(--border);
   }
   .mode-toggle.in-header:hover { transform: none; }
-  html.light .maze-scroll {
-    box-shadow: 0 0 0 1px color-mix(in srgb, var(--teal) 30%, var(--border)), 0 8px 24px rgba(60, 40, 20, 0.10);
+  /* ---------- Glass maze frame ----------
+     A frosted pane around the maze that borrows everything from the active
+     cave theme (--teal / --violet), so each theme gets its own glow, edge and
+     tint in both dark and light mode. */
+  .maze-frame {
+    position: relative; isolation: isolate;
+    max-width: 100%; box-sizing: border-box;
+    padding: 12px; border-radius: 22px;
+    background:
+      linear-gradient(145deg,
+        rgba(255, 255, 255, 0.16) 0%,
+        rgba(255, 255, 255, 0.03) 42%,
+        color-mix(in srgb, var(--teal) 9%, transparent) 100%);
+    border: 1px solid color-mix(in srgb, var(--teal) 42%, rgba(255, 255, 255, 0.22));
+    -webkit-backdrop-filter: blur(14px) saturate(150%);
+    backdrop-filter: blur(14px) saturate(150%);
+    box-shadow:
+      inset 0 1px 0 rgba(255, 255, 255, 0.35),
+      inset 0 -1px 0 rgba(0, 0, 0, 0.18),
+      inset 0 0 28px color-mix(in srgb, var(--teal) 8%, transparent),
+      0 16px 36px -14px color-mix(in srgb, var(--teal) 38%, rgba(0, 0, 0, 0.5));
   }
+  /* Soft theme-coloured aura that bleeds out from behind the glass */
+  .maze-frame::before {
+    content: ''; position: absolute; inset: -16px; z-index: -1; border-radius: 34px;
+    background:
+      radial-gradient(60% 70% at 12% 0%, color-mix(in srgb, var(--teal) 55%, transparent), transparent 70%),
+      radial-gradient(60% 70% at 100% 100%, color-mix(in srgb, var(--violet) 45%, transparent), transparent 70%);
+    filter: blur(24px); opacity: 0.38; pointer-events: none;
+  }
+  /* Slow light streak that glides across the glass */
+  .maze-frame::after {
+    content: ''; position: absolute; inset: 0; border-radius: inherit; pointer-events: none;
+    background: linear-gradient(115deg, transparent 38%, rgba(255, 255, 255, 0.20) 50%, transparent 62%);
+    background-size: 260% 100%; background-position: 130% 0;
+    animation: mazeFrameSheen 9s ease-in-out infinite;
+  }
+  @keyframes mazeFrameSheen {
+    0%, 55% { background-position: 130% 0; }
+    100% { background-position: -30% 0; }
+  }
+  .maze-frame .maze-scroll {
+    border-radius: 12px;
+    box-shadow:
+      0 0 0 1px color-mix(in srgb, var(--teal) 34%, transparent),
+      0 8px 22px rgba(0, 0, 0, 0.30);
+  }
+  /* Light mode: frosted white glass, gentler aura, warm shadow */
+  html.light .maze-frame {
+    background:
+      linear-gradient(145deg,
+        rgba(255, 255, 255, 0.78) 0%,
+        rgba(255, 255, 255, 0.38) 45%,
+        color-mix(in srgb, var(--teal) 12%, rgba(255, 255, 255, 0.35)) 100%);
+    border-color: color-mix(in srgb, var(--teal) 46%, rgba(255, 255, 255, 0.9));
+    box-shadow:
+      inset 0 1px 0 rgba(255, 255, 255, 0.95),
+      inset 0 -1px 0 color-mix(in srgb, var(--teal) 16%, rgba(0, 0, 0, 0.05)),
+      inset 0 0 24px color-mix(in srgb, var(--teal) 7%, transparent),
+      0 14px 34px -14px color-mix(in srgb, var(--teal) 42%, rgba(60, 40, 20, 0.35));
+  }
+  html.light .maze-frame::before { opacity: 0.30; }
+  html.light .maze-frame::after {
+    background: linear-gradient(115deg, transparent 38%, rgba(255, 255, 255, 0.85) 50%, transparent 62%);
+    background-size: 260% 100%; background-position: 130% 0;
+  }
+  html.light .maze-frame .maze-scroll {
+    box-shadow:
+      0 0 0 1px color-mix(in srgb, var(--teal) 38%, rgba(60, 40, 20, 0.12)),
+      0 6px 18px rgba(60, 40, 20, 0.14);
+  }
+  @media (max-width: 600px) {
+    .maze-frame { padding: 8px; border-radius: 18px; }
+    .maze-frame::before { inset: -10px; filter: blur(18px); }
+  }
+  @media (prefers-reduced-motion: reduce) { .maze-frame::after { animation: none; opacity: 0; } }
 </style>
 </head>
 <body>
@@ -2206,7 +2279,7 @@
   <div class="layout">
     <div class="maze-panel">
       <div class="mini-map" id="miniMapWrap" aria-hidden="true"><canvas id="miniMapCanvas"></canvas></div>
-      <div class="maze-scroll" id="mazeScroll"><canvas id="mazeCanvas"></canvas></div>
+      <div class="maze-frame" id="mazeFrame"><div class="maze-scroll" id="mazeScroll"><canvas id="mazeCanvas"></canvas></div></div>
       <p class="zoom-hint" id="zoomHint">This maze is bigger than the view — scroll (or drag with two fingers on a phone) inside it to look around. Every cell stays a fixed size so the path is always visible.</p>
       <div class="dpad" aria-label="Movement controls">
         <button class="up" aria-label="Move up" data-dir="up">▲</button>
@@ -5975,13 +6048,20 @@
   const MAX_CELL = 42;
 
   function resizeCanvas() {
-    const panel = mazeScroll.parentElement;
+    const panel = mazeScroll.closest('.maze-panel') || mazeScroll.parentElement;
+    const frameEl = mazeScroll.parentElement;
+    let frameExtra = 0;
+    if (frameEl && frameEl.classList.contains('maze-frame')) {
+      const fcs = getComputedStyle(frameEl);
+      frameExtra = (parseFloat(fcs.paddingLeft) || 0) + (parseFloat(fcs.paddingRight) || 0)
+                 + (parseFloat(fcs.borderLeftWidth) || 0) + (parseFloat(fcs.borderRightWidth) || 0);
+    }
     // The width cap scales up on wider viewports so the maze itself grows on
     // desktop/laptop screens instead of just sitting in a wider panel with
     // more empty space around it. On narrow (mobile) viewports panel.clientWidth
     // is already well under 560, so this never affects the mobile layout.
     const widthCap = window.innerWidth >= 1440 ? 900 : window.innerWidth >= 1100 ? 720 : 560;
-    const availableW = Math.min(panel.clientWidth - 4, widthCap);
+    const availableW = Math.min(panel.clientWidth - 4 - frameExtra, widthCap);
     const availableH = Math.max(220, window.innerHeight * 0.68);
     // Fit both dimensions, not just width — small/medium/large presets are
     // sized to always land inside this box, so they never need scrolling.
