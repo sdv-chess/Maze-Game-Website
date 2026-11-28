@@ -1223,7 +1223,7 @@
   /* Clears the fixed mode-toggle circle (top:14/right:14, 40x40) in the
      corner — without this, the game-menu hamburger can end up sitting
      right underneath it instead of visibly on its own to the right. */
-  .game-menu-wrap { position: relative; flex: none; align-self: flex-start; margin-top: 2px; margin-right: 54px; }
+  .game-menu-wrap { position: relative; flex: none; align-self: flex-start; margin-top: 2px; margin-right: 0; display: flex; align-items: center; gap: 8px; }
 
   /* Mobile fix: headers that carry a menu must never wrap. Previously a long
      tagline pushed the hamburger onto its own row at the far left, so its
@@ -1741,6 +1741,16 @@
     .dpad { grid-template-columns: repeat(3, 62px); grid-template-rows: repeat(3, 62px); gap: 8px; }
     .dpad button { font-size: 20px; border-radius: 12px; }
     .dpad button:active { background: color-mix(in srgb, var(--teal) 30%, var(--stone-light)); }
+  }
+
+  /* Mode toggle when docked beside the menu button: same size/shape as it. */
+  .mode-toggle.in-header {
+    position: static; flex: none; width: 38px; height: 38px; border-radius: 9px;
+    font-size: 16px; box-shadow: none; background: var(--stone); border-color: var(--border);
+  }
+  .mode-toggle.in-header:hover { transform: none; }
+  html.light .maze-scroll {
+    box-shadow: 0 0 0 1px color-mix(in srgb, var(--teal) 30%, var(--border)), 0 8px 24px rgba(60, 40, 20, 0.10);
   }
 </style>
 </head>
@@ -6045,10 +6055,15 @@
     const cache = activeCanvas.cache || (activeCanvas.cache = {});
     const key = state.theme;
     if (!cache[key]) {
+      // Warm cream floor with a whisper of the theme's own accent, so each
+      // cave theme still reads as itself without the floor going muddy grey.
+      const [tr, tg, tb] = base.torchRgb.split(',').map(n => Math.max(0, Math.min(255, parseInt(n, 10) || 0)));
+      const accent = '#' + [tr, tg, tb].map(n => n.toString(16).padStart(2, '0')).join('');
+      const floor = mixHex('#FAF7F0', accent, 0.07);
       cache[key] = Object.assign({}, base, {
-        mazeBg: mixHex(LIGHT_MODE_VARS['--stone'], base.mazeBg, 0.10),
-        wall: mixHex(base.wall, '#1F2430', 0.35),
-        border: mixHex(base.border, '#1F2430', 0.25)
+        mazeBg: floor,
+        wall: mixHex(base.wall, floor, 0.10),
+        border: mixHex(base.border, floor, 0.05)
       });
     }
     return cache[key];
@@ -9843,10 +9858,27 @@
   });
 
   let lastScreenBeforeShop = 'mode';
+  // The light/dark button lives right next to the hamburger on every screen
+  // that has one, instead of floating in the far corner of a wide window.
+  // Screens without a menu (sign-in) keep it fixed in the corner.
+  function placeModeToggle(name) {
+    if (!modeToggleBtn) return;
+    const scr = screenEls[name];
+    const wrap = scr && scr.querySelector('.game-menu-wrap');
+    if (wrap) {
+      if (modeToggleBtn.parentNode !== wrap) wrap.insertBefore(modeToggleBtn, wrap.firstChild);
+      modeToggleBtn.classList.add('in-header');
+    } else {
+      if (modeToggleBtn.parentNode !== document.body) document.body.insertBefore(modeToggleBtn, document.body.firstChild);
+      modeToggleBtn.classList.remove('in-header');
+    }
+  }
+
   function showScreen(name) {
     Object.keys(screenEls).forEach(key => {
       if (screenEls[key]) screenEls[key].style.display = (key === name) ? '' : 'none';
     });
+    placeModeToggle(name);
     if (name !== 'shop') lastScreenBeforeShop = name;
     if (name === 'signin') {
       renderAccountUI();
