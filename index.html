@@ -4682,8 +4682,8 @@
   try { state.raceFogEnabled = localStorage.getItem(RACE_FOG_PREF_KEY) === 'on'; } catch (e) { /* storage unavailable — default off */ }
 
   // ---------- Tokens ----------
-  // A simple per-device wallet (not tied to an account, so it isn't synced
-  // across devices) — spendable on extra peeks/unwinds once a maze's free
+  // A wallet that syncs to the signed-in account (see Cloud sync near the end
+  // of this script) — spendable on extra peeks/unwinds once a maze's free
   // budget runs out. Every device gets a one-time grant of free starter
   // tokens the very first time it ever loads the game; after that the
   // balance just persists locally like the other preferences above.
@@ -6015,7 +6015,7 @@
   // the flame is grey until you play again; each fully missed day auto-uses
   // one streak freeze (3 free at the start, more in the Shop) so the streak
   // survives. With too few freezes the streak resets. The flame changes colour
-  // every 10 days. Per-device, like tokens and the stash.
+  // every 10 days. Synced to the account like tokens and the stash.
   const STREAK_TIERS = [
     { name: 'Ember' }, { name: 'Gilded' }, { name: 'Verdant' }, { name: 'Glacial' },
     { name: 'Azure' }, { name: 'Amethyst' }, { name: 'Nebula' }, { name: 'Starfire' }, { name: 'Prismatic' }
@@ -9684,6 +9684,7 @@
       state.solvedRecords = await loadSolvedRecords(username);
       state.equippedFlair = await loadEquippedFlair(username);
       state.inProgressMaze = await loadInProgressMaze(username);
+      await cloudStartSafe(true);
       connectInbox(state.currentUser);
       loadFriendsData().then(updateFriendReqPill);
       renderAccountUI();
@@ -9721,6 +9722,7 @@
       state.solvedRecords = await loadSolvedRecords(username);
       state.equippedFlair = await loadEquippedFlair(username);
       state.inProgressMaze = await loadInProgressMaze(username);
+      await cloudStartSafe(false);
       connectInbox(state.currentUser);
       loadFriendsData().then(updateFriendReqPill);
       renderAccountUI();
@@ -9740,7 +9742,12 @@
   });
 
   document.getElementById('btnSignOut').addEventListener('click', async () => {
+    await cloudFlush();     // make sure the last changes reach the account first
     await signOutOnline();
+    cloudStop();
+    cloudClearLocal();
+    // Reload so tokens, stash and streak reset cleanly for whoever signs in next.
+    setTimeout(() => location.reload(), 120);
     disconnectInbox();
     friendsData = { friends: [], incoming: [], outgoing: [] };
     updateFriendReqPill();
@@ -9841,6 +9848,7 @@
             state.solvedRecords = data.solved_records || [];
             state.equippedFlair = data.equipped_flair || null;
             state.inProgressMaze = data.in_progress_maze || null;
+            await cloudStartSafe(false);
             connectInbox(state.currentUser);
             loadFriendsData().then(updateFriendReqPill);
             renderAccountUI();
@@ -12230,10 +12238,262 @@
   }
   requestAnimationFrame(animLoop);
 
+  // ---------- Cloud sync (streak, freezes, tokens, stash, settings) ----------
+  // Everything below lives on the signed-in account's row, so the app, the
+  // website on a laptop and the website on a phone all see the same progress.
+  // One-time setup, run once in the Supabase SQL editor:
+  //   alter table accounts add column if not exists game_state jsonb;
+  //
+  // How it works: localStorage stays the fast local copy. Any change to a
+  // synced key schedules a push to accounts.game_state; each device also pulls
+  // on sign-in, when the tab/app comes back to the foreground, and every 30s.
+  // Writes are guarded by a revision number so two devices can't silently
+  // overwrite each other — the loser re-pulls and merges (the streak keeps
+  // whichever device is furthest ahead, best streak is always the max).
+  const CLOUD_SETTING_KEYS = {
+    sound: SOUND_PREF_KEY, fog: FOG_PREF_KEY, braid: BRAID_PREF_KEY, items: ITEMS_PREF_KEY,
+    raceFog: RACE_FOG_PREF_KEY, raceBraid: RACE_BRAID_PREF_KEY, raceItems: RACE_ITEMS_PREF_KEY,
+    theme: THEME_STORAGE_KEY, mode: MODE_STORAGE_KEY
+  };
+  const CLOUD_SYNC_KEYS = new Set([
+    TOKENS_STORAGE_KEY, STASH_PEEK_STORAGE_KEY, STASH_UNWIND_STORAGE_KEY, STREAK_STORAGE_KEY
+  ].concat(Object.values(CLOUD_SETTING_KEYS)));
+
+  const cloud = { rev: 0, known: false, dirty: false, busy: false, off: false, applying: false, fresh: false, warned: false, timer: null, poller: null };
+
+  // Watch writes to the synced keys (tokens, stash, streak, settings) so every
+  // existing save path syncs without each one needing its own hook.
+  (function patchStorage() {
+    try {
+      const orig = Storage.prototype.setItem;
+      Storage.prototype.setItem = function (k) {
+        const r = orig.apply(this, arguments);
+        try { if (this === window.localStorage && !cloud.applying && CLOUD_SYNC_KEYS.has(k)) cloudMarkDirty(); } catch (e) { /* never block a save */ }
+        return r;
+      };
+    } catch (e) { /* storage patching unavailable — periodic push still covers it */ }
+  })();
+
+  function cloudMarkDirty() {
+    if (!state.currentUser || cloud.off) return;
+    cloud.dirty = true;
+    clearTimeout(cloud.timer);
+    cloud.timer = setTimeout(cloudPush, 600);
+  }
+
+  function cloudSnapshot() {
+    const snap = {
+      v: 1,
+      tokens: state.tokens,
+      stashPeek: state.stashPeek,
+      stashUnwind: state.stashUnwind,
+      streak: Object.assign({}, streakState),
+      settings: {}
+    };
+    Object.keys(CLOUD_SETTING_KEYS).forEach(name => {
+      let v = null;
+      try { v = localStorage.getItem(CLOUD_SETTING_KEYS[name]); } catch (e) { /* storage unavailable */ }
+      if (v !== null) snap.settings[name] = v;
+    });
+    return snap;
+  }
+
+  function cloudSameStreak(a, b) {
+    if (!a || !b) return false;
+    return a.current === b.current && a.best === b.best && a.last === b.last && a.played === b.played && a.freezes === b.freezes;
+  }
+
+  // Combine two devices' streaks: the one furthest ahead wins, best is the max,
+  // and "played" is the most recent day either device lit the flame.
+  function cloudMergeStreaks(a, b) {
+    const dn = s => (s && s.last ? streakDayNum(s.last) : -1);
+    const na = dn(a), nb = dn(b);
+    const w = na !== nb ? (na > nb ? a : b) : (a.current >= b.current ? a : b);
+    const r = Object.assign({}, w);
+    r.best = Math.max(a.best || 0, b.best || 0, r.current || 0);
+    if (na === nb) r.freezes = Math.max(a.freezes || 0, b.freezes || 0);
+    const pa = a.played || '', pb = b.played || '';
+    r.played = (pa > pb ? pa : pb) || null;
+    return r;
+  }
+
+  const cloudInt = (v, fallback) => { const n = parseInt(v, 10); return isNaN(n) ? fallback : Math.max(0, n); };
+
+  // Writes a snapshot into the live game + local copy without echoing it back.
+  function cloudApply(snap, streakOverride) {
+    cloud.applying = true;
+    try {
+      state.tokens = cloudInt(snap.tokens, state.tokens);
+      state.stashPeek = cloudInt(snap.stashPeek, state.stashPeek);
+      state.stashUnwind = cloudInt(snap.stashUnwind, state.stashUnwind);
+      saveTokens();
+      saveStash();
+      const s = streakOverride || snap.streak;
+      if (s && typeof s === 'object') {
+        try { localStorage.setItem(STREAK_STORAGE_KEY, JSON.stringify(s)); } catch (e) { /* storage unavailable */ }
+        streakState = streakLoad();
+      }
+      const st = snap.settings || {};
+      const on = v => v === 'on';
+      try {
+        if (st.sound !== undefined && soundEnabled !== (st.sound !== 'off')) setSoundEnabled(st.sound !== 'off');
+        if (st.fog !== undefined && state.fogOfWar !== on(st.fog)) setFogOfWar(on(st.fog));
+        if (st.braid !== undefined && state.braidEnabled !== on(st.braid)) setBraidEnabled(on(st.braid));
+        if (st.items !== undefined) {
+          const want = on(st.items) && state.braidEnabled;
+          if (state.itemsEnabled !== want) setItemsEnabled(want);
+        }
+        if (st.raceFog !== undefined && state.raceFogEnabled !== on(st.raceFog)) setRaceFogEnabled(on(st.raceFog));
+        if (st.raceBraid !== undefined && state.raceBraidEnabled !== on(st.raceBraid)) setRaceBraidEnabled(on(st.raceBraid));
+        if (st.raceItems !== undefined) {
+          const want = on(st.raceItems) && state.raceBraidEnabled;
+          if (state.raceItemsEnabled !== want) setRaceItemsEnabled(want);
+        }
+        if (st.mode !== undefined && state.mode !== st.mode) applyMode(st.mode);
+        if (st.theme !== undefined && state.theme !== st.theme && THEMES.some(t => t.id === st.theme)) applyTheme(st.theme);
+      } catch (e) { /* a settings glitch must never block progress from syncing */ }
+    } finally {
+      cloud.applying = false;
+    }
+    try { syncTokenBadges(); renderShop(); syncStashControls(); renderStreakUI(); streakCheckRollover(); } catch (e) { /* UI not ready */ }
+  }
+
+  function cloudFail(e) {
+    const msg = String((e && (e.message || e.code)) || e || '');
+    if (/game_state|42703|PGRST204|schema cache/i.test(msg)) {
+      cloud.off = true;
+      if (!cloud.warned) {
+        cloud.warned = true;
+        streakToast("Cloud sync isn't set up yet — add the game_state column in Supabase (see the SQL in the code).");
+      }
+    }
+    // Anything else (offline, timeout) just leaves the change queued; the 30s
+    // poller retries.
+  }
+
+  async function cloudPush() {
+    if (!state.currentUser || cloud.off || cloud.busy) return;
+    cloud.busy = true;
+    cloud.dirty = false;
+    let failed = false;
+    try {
+      const snap = cloudSnapshot();
+      snap.rev = cloud.rev + 1;
+      snap.updated = new Date().toISOString();
+      let q = sb.from('accounts').update({ game_state: snap }).eq('username', state.currentUser.toLowerCase());
+      q = cloud.rev === 0 ? q.is('game_state', null) : q.eq('game_state->>rev', String(cloud.rev));
+      const { data, error } = await q.select('username');
+      if (error) throw error;
+      if (data && data.length) {
+        cloud.rev = snap.rev;
+        cloud.known = true;
+      } else {
+        // Another device wrote first — pull its version, merge, push again.
+        cloud.busy = false;
+        cloud.dirty = true;
+        await cloudPull();
+        return;
+      }
+    } catch (e) {
+      failed = true;
+      cloud.dirty = true;
+      cloudFail(e);
+    } finally {
+      cloud.busy = false;
+      if (cloud.dirty && !failed && !cloud.off) { clearTimeout(cloud.timer); cloud.timer = setTimeout(cloudPush, 600); }
+    }
+  }
+
+  async function cloudPull() {
+    if (!state.currentUser || cloud.off || cloud.busy) return;
+    try {
+      const { data, error } = await sb.from('accounts').select('game_state').eq('username', state.currentUser.toLowerCase()).maybeSingle();
+      if (error) throw error;
+      const remote = data && data.game_state;
+      if (!remote || typeof remote !== 'object') {
+        // Nothing on the account yet: seed it from this device (or from clean
+        // defaults for a brand-new account so it doesn't inherit someone else's).
+        cloud.rev = 0;
+        if (cloud.fresh) {
+          cloudApply({
+            tokens: FREE_STARTER_TOKENS, stashPeek: 0, stashUnwind: 0,
+            streak: { current: 0, best: 0, last: null, played: null, freezes: STARTER_STREAK_FREEZES }
+          });
+        }
+        cloud.known = true;
+        cloudMarkDirty();
+        return;
+      }
+      const rRev = cloudInt(remote.rev, 1);
+      if (cloud.known && !cloud.dirty && rRev === cloud.rev) return;     // already up to date
+      let streak = remote.streak && typeof remote.streak === 'object' ? Object.assign({}, remote.streak) : null;
+      let needPush = false;
+      if (!cloud.known || cloud.dirty) {
+        // First pull on this device, or this device has unsent changes: merge
+        // the streaks (settling both to today first so a lapsed streak can't
+        // be resurrected by a stale copy).
+        const today = streakDayNum(streakKey());
+        const local = Object.assign({}, streakState);
+        streakSettle(local, today);
+        if (streak) streakSettle(streak, today);
+        const merged = streak ? cloudMergeStreaks(local, streak) : local;
+        needPush = !cloudSameStreak(merged, remote.streak);
+        streak = merged;
+      }
+      cloud.rev = rRev;
+      cloud.known = true;
+      cloud.dirty = false;
+      cloudApply(remote, streak);
+      if (needPush) cloudMarkDirty();
+    } catch (e) {
+      cloudFail(e);
+    }
+  }
+
+  async function cloudFlush() {
+    clearTimeout(cloud.timer);
+    if (cloud.dirty && state.currentUser) await cloudPush();
+  }
+
+  // Called right after a sign-in / account creation / restored session.
+  async function cloudStart(fresh) {
+    cloud.rev = 0; cloud.known = false; cloud.dirty = false; cloud.off = false; cloud.fresh = !!fresh;
+    await cloudPull();
+    cloud.fresh = false;
+    if (!cloud.poller) {
+      cloud.poller = setInterval(() => {
+        if (!state.currentUser) return;
+        if (cloud.dirty) cloudPush(); else cloudPull();
+      }, 30000);
+    }
+  }
+  // Same, but never holds up the UI for more than a few seconds on a bad network.
+  function cloudStartSafe(fresh) {
+    return Promise.race([cloudStart(fresh), new Promise(r => setTimeout(r, 4000))]);
+  }
+  function cloudStop() {
+    clearTimeout(cloud.timer);
+    cloud.rev = 0; cloud.known = false; cloud.dirty = false;
+  }
+  // On sign-out, drop this account's local copy so the next person to sign in
+  // on this device can't inherit its tokens, stash or streak.
+  function cloudClearLocal() {
+    try { CLOUD_SYNC_KEYS.forEach(k => localStorage.removeItem(k)); } catch (e) { /* storage unavailable */ }
+  }
+
+  document.addEventListener('visibilitychange', () => {
+    if (!state.currentUser) return;
+    if (document.hidden) { if (cloud.dirty) cloudPush(); }
+    else if (cloud.dirty) cloudPush(); else cloudPull();
+  });
+  window.addEventListener('focus', () => { if (state.currentUser && !cloud.dirty) cloudPull(); });
+  window.addEventListener('pagehide', () => { if (cloud.dirty) cloudPush(); });
+
   // If the player already has an online session on this browser, restore it
   // and refresh the UI that depends on account state once it's back.
-  restoreSessionOnLoad().then(() => {
+  restoreSessionOnLoad().then(async () => {
     if (state.currentUser) {
+      await cloudStartSafe(false);
       renderAccountUI();
       renderResumeMazeButton();
       renderAchievements();
