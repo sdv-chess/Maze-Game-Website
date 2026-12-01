@@ -11902,7 +11902,7 @@
 </script>
 <script>
   // ---------- PWA: service worker + in-page "Install app" button ----------
-  if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
+  if (!window.Capacitor && 'serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
     window.addEventListener('load', function () {
       navigator.serviceWorker.register('sw.js').catch(function () { /* still works as a plain site */ });
     });
@@ -11941,7 +11941,7 @@
       if (fromMenu) alert(msg); else if (note) note.textContent = msg;
     }
 
-    if (isInstalled()) return;          // already running as an app: hide everything
+    if (window.Capacitor || isInstalled()) return;          // already running as an app: hide everything
     setVisible(true);
 
     window.addEventListener('beforeinstallprompt', function (e) {
