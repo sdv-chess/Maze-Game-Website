@@ -2764,7 +2764,7 @@
       <div class="streak-stat"><div class="num" id="streakBest">0</div><div class="lbl">Best streak</div></div>
       <div class="streak-stat"><div class="num">❄️ <span id="streakFreezeNum">0</span></div><div class="lbl">Streak freezes</div></div>
     </div>
-    <p class="streak-rules">Play any maze to light your flame for the day. Miss a day and a ❄️ streak freeze is used automatically to protect your streak (one per missed day). With no freezes left, the streak resets. Every 10 days your flame evolves to a new colour.</p>
+    <p class="streak-rules">Solve any maze, in any mode, to light your flame for the day. Just playing doesn't count. Miss a day and a ❄️ streak freeze is used automatically to protect your streak (one per missed day). With no freezes left, the streak resets. Every 10 days your flame evolves to a new colour.</p>
     <div class="modal-actions">
       <button class="secondary" id="btnStreakShop" type="button">🪙 Buy a freeze</button>
       <button class="primary" id="btnStreakClose" type="button">Got it</button>
@@ -3546,6 +3546,12 @@
   function isSameLocalDay(a, b) {
     const da = new Date(a), db = new Date(b);
     return da.getFullYear() === db.getFullYear() && da.getMonth() === db.getMonth() && da.getDate() === db.getDate();
+  }
+  // The flame (with its freezes) is THE streak shown everywhere. The raw
+  // calculation below is only the fallback before the flame has loaded.
+  function flameStreak(records) {
+    if (typeof streakState !== 'undefined' && streakState) return { current: streakState.current, best: streakState.best };
+    return computeStreak(records);
   }
   function computeStreak(records) {
     if (!records.length) return { current: 0, best: 0 };
@@ -5145,7 +5151,6 @@
 
     state.player = { x: nx, y: ny };
     state.moves += 1;
-    streakRecordPlay();
     charBounceStart = performance.now();
     const trailKey = `${state.player.x},${state.player.y}`;
     if (!state.trail.has(trailKey)) {
@@ -5448,6 +5453,7 @@
 
   async function handleWin() {
     state.won = true;
+    streakRecordPlay();   // solving a maze (any mode) is what lights the day's flame
     syncUnwindButton();
     syncAnchorButton();
     syncBlinkButton();
@@ -5588,7 +5594,7 @@
       const categoryLabel = winningSizeKey === 'level' ? `Level ${state.level}` : (HISTORY_CATEGORY_LABELS[winningSizeKey] || 'this maze size');
       if (priorBestTime !== null && state.seconds < priorBestTime) celebrateParts.push(`⏱️ New best time for ${categoryLabel}`);
       if (priorBestMoves !== null && state.moves < priorBestMoves) celebrateParts.push(`👣 New best moves for ${categoryLabel}`);
-      const streak = computeStreak(winningRecords);
+      const streak = flameStreak(winningRecords);
       if (!hadSolveToday && streak.current >= 2) celebrateParts.push(`🔥 ${streak.current}-day streak`);
     }
 
@@ -6011,8 +6017,8 @@
   if (btnShopBuyUnwind) btnShopBuyUnwind.addEventListener('click', buyUnwind);
 
   // ---------- Streak flame ----------
-  // A day is "lit" once you make a move in any maze that day. Skip a day and
-  // the flame is grey until you play again; each fully missed day auto-uses
+  // A day is "lit" once you solve a maze (any mode) that day. Skip a day and
+  // the flame is grey until you solve again; each fully missed day auto-uses
   // one streak freeze (3 free at the start, more in the Shop) so the streak
   // survives. With too few freezes the streak resets. The flame changes colour
   // every 10 days. Synced to the account like tokens and the stash.
@@ -6125,7 +6131,7 @@
     if (res.type === 'froze') {
       streakToast(`❄️ ${res.n === 1 ? 'A streak freeze' : res.n + ' streak freezes'} kept your ${res.streak}-day streak alive. ${res.left} left.`);
     } else if (res.type === 'lost') {
-      streakToast(`Your ${res.streak}-day streak ended — play today to start a new one.`);
+      streakToast(`Your ${res.streak}-day streak ended — solve a maze today to start a new one.`);
     }
   }
 
@@ -6145,7 +6151,7 @@
     if (streakChip) {
       streakChip.className = 'streak-chip' + (lit ? ' lit' : '');
       streakChip.innerHTML = flameSvg(streakFlameClass(lit, s.current)) + '<span class="streak-count">' + s.current + '</span>';
-      const label = lit ? `${s.current}-day streak — flame lit today` : (s.current > 0 ? `${s.current}-day streak — play today to keep it` : 'No streak yet — play a maze to start one');
+      const label = lit ? `${s.current}-day streak — flame lit today` : (s.current > 0 ? `${s.current}-day streak — solve a maze today to keep it` : 'No streak yet — solve a maze to start one');
       streakChip.title = label;
       streakChip.setAttribute('aria-label', label + '. Open streak details.');
     }
@@ -6158,8 +6164,8 @@
     document.getElementById('streakBest').textContent = s.best;
     document.getElementById('streakFreezeNum').textContent = s.freezes;
     document.getElementById('streakStatus').textContent = lit
-      ? "You've played today — your flame is lit. Come back tomorrow to keep it going."
-      : (s.current > 0 ? `Play any maze today to light your flame and keep your ${s.current}-day streak alive.` : 'Play any maze to light your flame and start a streak.');
+      ? "You've solved a maze today — your flame is lit. Come back tomorrow to keep it going."
+      : (s.current > 0 ? `Solve any maze today to light your flame and keep your ${s.current}-day streak alive.` : 'Solve any maze to light your flame and start a streak.');
     const maxTier = STREAK_TIERS.length - 1;
     const bar = document.getElementById('streakBar'), next = document.getElementById('streakNext');
     if (tier >= maxTier) {
@@ -6177,7 +6183,7 @@
     }).join('');
   }
 
-  // Called on the first move of any maze (and again each time the day rolls over).
+  // Called when a maze is solved, in any mode.
   function streakRecordPlay() {
     if (!streakState) return;
     const todayNum = streakDayNum(streakKey());
@@ -8236,7 +8242,7 @@
       return;
     }
 
-    const streak = computeStreak(records);
+    const streak = flameStreak(records);
     const cleanCount = records.filter(r => r.clean).length;
     const cleanPct = Math.round((cleanCount / count) * 100);
     const totalMoves = records.reduce((s, r) => s + r.moves, 0);
@@ -8302,7 +8308,7 @@
 
   function renderAccountSummary() {
     const count = state.solvedRecords.length;
-    const streak = computeStreak(state.solvedRecords);
+    const streak = flameStreak(state.solvedRecords);
     let summaryText = `${count} maze${count === 1 ? '' : 's'} solved`;
     if (streak.current >= 2) summaryText += ` · 🔥 ${streak.current}-day streak`;
     accSummary.textContent = summaryText;
