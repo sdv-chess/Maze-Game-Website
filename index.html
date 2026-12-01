@@ -1749,6 +1749,71 @@
     font-size: 16px; box-shadow: none; background: var(--stone); border-color: var(--border);
   }
   .mode-toggle.in-header:hover { transform: none; }
+
+  /* ---------- Streak flame ---------- */
+  .streak-chip {
+    position: static; flex: none; display: flex; align-items: center; gap: 4px;
+    height: 38px; padding: 0 10px 0 8px; border-radius: 9px;
+    background: var(--stone); border: 1px solid var(--border); color: var(--text-faint);
+    font-family: var(--font-mono); font-size: 13px; font-weight: 700; cursor: pointer;
+    transition: border-color 0.25s ease, color 0.25s ease;
+  }
+  .streak-chip.lit { color: var(--text); }
+  .streak-chip svg { width: 20px; height: 20px; flex: none; }
+  .streak-chip[hidden] { display: none; }
+
+  .streak-flame { --f1: #5f697c; --f2: #727c8f; --f3: #8791a3; overflow: visible; }
+  .streak-flame .fl-a { fill: var(--f1); }
+  .streak-flame .fl-b { fill: var(--f2); }
+  .streak-flame .fl-c { fill: var(--f3); }
+  .streak-flame .fl-wrap { transform-box: fill-box; transform-origin: 50% 100%; }
+  .streak-flame.lit { filter: drop-shadow(0 0 4px var(--glow)); }
+  .streak-flame.lit .fl-wrap { animation: streakFlicker 1.7s ease-in-out infinite; }
+  /* Evolves every 10 days: 0-9 Ember, 10-19 Gilded, 20-29 Verdant, 30-39 Glacial,
+     40-49 Azure, 50-59 Amethyst, 60-69 Nebula, 70-79 Starfire, 80+ Prismatic. */
+  .streak-flame.lit.st0 { --f1: #FF4D1A; --f2: #FF9A1F; --f3: #FFE9A8; --glow: rgba(255,110,30,0.65); }
+  .streak-flame.lit.st1 { --f1: #F2A900; --f2: #FFD43B; --f3: #FFF6C4; --glow: rgba(255,200,40,0.65); }
+  .streak-flame.lit.st2 { --f1: #14A85A; --f2: #4FDB8B; --f3: #DDFFEA; --glow: rgba(60,220,130,0.6); }
+  .streak-flame.lit.st3 { --f1: #0FA9C4; --f2: #4FDCEE; --f3: #E0FCFF; --glow: rgba(70,220,240,0.6); }
+  .streak-flame.lit.st4 { --f1: #2A63F5; --f2: #5C9AFF; --f3: #DCE9FF; --glow: rgba(70,130,255,0.65); }
+  .streak-flame.lit.st5 { --f1: #7646F2; --f2: #A98AFF; --f3: #EEE5FF; --glow: rgba(150,110,255,0.65); }
+  .streak-flame.lit.st6 { --f1: #CF2FEA; --f2: #F376FF; --f3: #FFE3FF; --glow: rgba(230,90,255,0.65); }
+  .streak-flame.lit.st7 { --f1: #AEC3DD; --f2: #EEF4FF; --f3: #FFFFFF; --glow: rgba(150,190,255,0.85); }
+  .streak-flame.lit.st8 { --f1: #FF3D6E; --f2: #FF9A3D; --f3: #FFF3B0; --glow: rgba(255,120,160,0.7); animation: streakHue 6s linear infinite; }
+  @keyframes streakFlicker { 0%,100% { transform: scale(1, 1); } 45% { transform: scale(0.96, 1.06); } 70% { transform: scale(1.03, 0.97); } }
+  @keyframes streakHue { from { filter: hue-rotate(0deg) drop-shadow(0 0 4px var(--glow)); } to { filter: hue-rotate(360deg) drop-shadow(0 0 4px var(--glow)); } }
+  @media (prefers-reduced-motion: reduce) {
+    .streak-flame.lit .fl-wrap, .streak-flame.lit.st8 { animation: none; }
+  }
+
+  .modal.streak-modal { max-width: 400px; max-height: 90vh; overflow-y: auto; }
+  .streak-hero { display: flex; flex-direction: column; align-items: center; gap: 2px; margin-bottom: 10px; }
+  .streak-hero .streak-flame { width: 76px; height: 76px; }
+  .streak-big-count { font-family: var(--font-display); font-size: 26px; font-weight: 700; color: var(--text); line-height: 1.1; margin-top: 4px; }
+  .streak-tier-name { font-size: 12px; color: var(--text-muted); letter-spacing: 0.08em; text-transform: uppercase; }
+  .streak-stats { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 12px 0; }
+  .streak-stat { background: var(--stone); border: 1px solid var(--border); border-radius: 10px; padding: 10px 8px; }
+  .streak-stat .num { font-size: 19px; font-weight: 700; color: var(--text); }
+  .streak-stat .lbl { font-size: 11px; color: var(--text-muted); margin-top: 2px; }
+  .streak-progress { height: 8px; border-radius: 6px; background: var(--stone); border: 1px solid var(--border); overflow: hidden; margin: 4px 0 4px; }
+  .streak-progress > div { height: 100%; width: 0; border-radius: 6px; background: linear-gradient(90deg, var(--amber), var(--gold)); transition: width 0.4s ease; }
+  .streak-next { font-size: 11.5px; color: var(--text-muted); margin: 0 0 12px; }
+  .streak-ladder { display: grid; grid-template-columns: repeat(9, 1fr); gap: 2px; margin: 0 0 12px; }
+  .streak-step { display: flex; flex-direction: column; align-items: center; gap: 2px; opacity: 0.38; padding: 4px 0; border-radius: 8px; }
+  .streak-step.reached { opacity: 1; }
+  .streak-step.current { background: var(--stone); outline: 1px solid var(--border); }
+  .streak-step svg { width: 22px; height: 22px; }
+  .streak-step span { font-size: 9.5px; color: var(--text-muted); }
+  .streak-rules { font-size: 11.5px; color: var(--text-faint); text-align: left; margin: 0 0 14px; line-height: 1.5; }
+
+  .streak-toast {
+    position: fixed; left: 50%; bottom: 26px; transform: translate(-50%, 20px); opacity: 0;
+    z-index: 900; max-width: min(92vw, 420px); padding: 11px 16px; border-radius: 12px;
+    background: var(--panel); border: 1px solid var(--border); color: var(--text);
+    font-size: 13px; line-height: 1.4; text-align: center; box-shadow: 0 8px 28px rgba(0,0,0,0.4);
+    pointer-events: none; transition: opacity 0.3s ease, transform 0.3s ease;
+  }
+  .streak-toast.show { opacity: 1; transform: translate(-50%, 0); }
   /* ---------- Glass maze frame ----------
      A frosted pane around the maze that borrows everything from the active
      cave theme (--teal / --violet), so each theme gets its own glow, edge and
@@ -2191,6 +2256,17 @@
               </div>
             </div>
             <button class="primary shop-buy" id="btnShopBuyUnwind">🪙 1</button>
+          </div>
+          <div class="shop-item">
+            <div class="shop-item-info">
+              <span class="shop-item-icon">❄️</span>
+              <div class="shop-item-text">
+                <div class="shop-item-name">Streak Freeze</div>
+                <div class="shop-item-desc">Protects your flame streak if you miss a day. Used automatically. Everyone starts with 3.</div>
+                <div class="shop-item-owned">Owned: <span id="shopOwnedFreeze">0</span></div>
+              </div>
+            </div>
+            <button class="primary shop-buy" id="btnShopBuyFreeze">🪙 3</button>
           </div>
         </div>
         <p class="field-note" id="shopNote"></p>
@@ -2673,6 +2749,29 @@
   </div>
 </div>
 
+<div class="overlay" id="streakOverlay">
+  <div class="modal streak-modal">
+    <div class="streak-hero">
+      <span id="streakHeroFlame"></span>
+      <div class="streak-big-count"><span id="streakNum">0</span>-day streak</div>
+      <div class="streak-tier-name" id="streakTierName"></div>
+    </div>
+    <p id="streakStatus"></p>
+    <div class="streak-progress"><div id="streakBar"></div></div>
+    <p class="streak-next" id="streakNext"></p>
+    <div class="streak-ladder" id="streakLadder"></div>
+    <div class="streak-stats">
+      <div class="streak-stat"><div class="num" id="streakBest">0</div><div class="lbl">Best streak</div></div>
+      <div class="streak-stat"><div class="num">❄️ <span id="streakFreezeNum">0</span></div><div class="lbl">Streak freezes</div></div>
+    </div>
+    <p class="streak-rules">Play any maze to light your flame for the day. Miss a day and a ❄️ streak freeze is used automatically to protect your streak (one per missed day). With no freezes left, the streak resets. Every 10 days your flame evolves to a new colour.</p>
+    <div class="modal-actions">
+      <button class="secondary" id="btnStreakShop" type="button">🪙 Buy a freeze</button>
+      <button class="primary" id="btnStreakClose" type="button">Got it</button>
+    </div>
+  </div>
+</div>
+
 <div class="overlay" id="insightsOverlay">
   <div class="modal help-modal insights-modal">
     <div class="help-header">
@@ -3094,6 +3193,10 @@
   const STASH_PEEK_STORAGE_KEY = 'deepDelveStashPeek';
   const STASH_UNWIND_STORAGE_KEY = 'deepDelveStashUnwind';
   const FREE_STARTER_TOKENS = 10;
+  const STREAK_STORAGE_KEY = 'deepDelveStreak';
+  const STARTER_STREAK_FREEZES = 3;
+  const FREEZE_COST = 3;          // tokens per streak freeze
+  const STREAK_TIER_DAYS = 10;    // the flame evolves every this many days
 
   // Level mode: width and height grow together but at different, level-dependent
   // rates, so levels aren't always square — some run wide, some run tall.
@@ -5042,6 +5145,7 @@
 
     state.player = { x: nx, y: ny };
     state.moves += 1;
+    streakRecordPlay();
     charBounceStart = performance.now();
     const trailKey = `${state.player.x},${state.player.y}`;
     if (!state.trail.has(trailKey)) {
@@ -5869,6 +5973,7 @@
     if (btnShopBuyUnwind) btnShopBuyUnwind.disabled = state.tokens < 1;
     if (shopOwnedPeekEl) shopOwnedPeekEl.textContent = state.stashPeek;
     if (shopOwnedUnwindEl) shopOwnedUnwindEl.textContent = state.stashUnwind;
+    renderStreakShop();
   }
 
   function showShopNote(text, kind) {
@@ -5902,7 +6007,219 @@
   }
 
   if (btnShopBuyPeek) btnShopBuyPeek.addEventListener('click', buyPeek);
+
   if (btnShopBuyUnwind) btnShopBuyUnwind.addEventListener('click', buyUnwind);
+
+  // ---------- Streak flame ----------
+  // A day is "lit" once you make a move in any maze that day. Skip a day and
+  // the flame is grey until you play again; each fully missed day auto-uses
+  // one streak freeze (3 free at the start, more in the Shop) so the streak
+  // survives. With too few freezes the streak resets. The flame changes colour
+  // every 10 days. Per-device, like tokens and the stash.
+  const STREAK_TIERS = [
+    { name: 'Ember' }, { name: 'Gilded' }, { name: 'Verdant' }, { name: 'Glacial' },
+    { name: 'Azure' }, { name: 'Amethyst' }, { name: 'Nebula' }, { name: 'Starfire' }, { name: 'Prismatic' }
+  ];
+  var streakState = null;
+  var streakChip = null;
+
+  // Day helpers use whole local calendar days (immune to DST shifts).
+  function streakKey(d) {
+    const x = d || new Date();
+    return x.getFullYear() + '-' + String(x.getMonth() + 1).padStart(2, '0') + '-' + String(x.getDate()).padStart(2, '0');
+  }
+  function streakDayNum(key) {
+    const p = key.split('-').map(Number);
+    return Math.round(Date.UTC(p[0], p[1] - 1, p[2]) / 86400000);
+  }
+  function streakKeyFromNum(n) {
+    const d = new Date(n * 86400000);
+    return d.getUTCFullYear() + '-' + String(d.getUTCMonth() + 1).padStart(2, '0') + '-' + String(d.getUTCDate()).padStart(2, '0');
+  }
+  function streakTier(current) {
+    return Math.min(Math.floor(current / STREAK_TIER_DAYS), STREAK_TIERS.length - 1);
+  }
+  function streakLoad() {
+    let s = null;
+    try { s = JSON.parse(localStorage.getItem(STREAK_STORAGE_KEY) || 'null'); } catch (e) { s = null; }
+    if (!s || typeof s !== 'object') s = { current: 0, best: 0, last: null, played: null, freezes: STARTER_STREAK_FREEZES };
+    s.current = Math.max(0, parseInt(s.current, 10) || 0);
+    s.best = Math.max(s.current, parseInt(s.best, 10) || 0);
+    s.freezes = Math.max(0, parseInt(s.freezes, 10) || 0);
+    if (typeof s.last !== 'string') s.last = null;
+    if (typeof s.played !== 'string') s.played = null;
+    return s;
+  }
+  function streakSave() {
+    try { localStorage.setItem(STREAK_STORAGE_KEY, JSON.stringify(streakState)); } catch (e) { /* storage unavailable */ }
+  }
+  // Pure logic (todayNum = whole day number) — returns what happened, if anything.
+  function streakSettle(s, todayNum) {
+    if (!s.last) return null;
+    const gap = todayNum - streakDayNum(s.last) - 1;     // fully missed days since last covered day
+    if (gap <= 0) return null;
+    if (s.current > 0 && s.freezes >= gap) {
+      s.freezes -= gap;
+      s.last = streakKeyFromNum(todayNum - 1);
+      return { type: 'froze', n: gap, left: s.freezes, streak: s.current };
+    }
+    const lost = s.current;
+    s.current = 0; s.last = null;
+    return lost > 0 ? { type: 'lost', streak: lost } : null;
+  }
+  function streakApplyPlay(s, todayNum) {
+    if (s.played === streakKeyFromNum(todayNum)) return false;   // already lit today
+    const before = streakTier(s.current);
+    s.current = (s.last && streakDayNum(s.last) === todayNum - 1) ? s.current + 1 : 1;
+    s.last = streakKeyFromNum(todayNum);
+    s.played = s.last;
+    if (s.current > s.best) s.best = s.current;
+    return { evolved: streakTier(s.current) > before };
+  }
+
+  let streakToastTimer = null;
+  function streakToast(msg) {
+    let el = document.getElementById('streakToast');
+    if (!el) {
+      el = document.createElement('div');
+      el.id = 'streakToast';
+      el.className = 'streak-toast';
+      document.body.appendChild(el);
+    }
+    el.textContent = msg;
+    void el.offsetWidth;
+    el.classList.add('show');
+    clearTimeout(streakToastTimer);
+    streakToastTimer = setTimeout(() => el.classList.remove('show'), 4800);
+  }
+  function streakAnnounce(res) {
+    if (!res) return;
+    if (res.type === 'froze') {
+      streakToast(`❄️ ${res.n === 1 ? 'A streak freeze' : res.n + ' streak freezes'} kept your ${res.streak}-day streak alive. ${res.left} left.`);
+    } else if (res.type === 'lost') {
+      streakToast(`Your ${res.streak}-day streak ended — play today to start a new one.`);
+    }
+  }
+
+  function flameSvg(cls) {
+    return '<svg class="streak-flame ' + (cls || '') + '" viewBox="0 0 24 24" aria-hidden="true"><g class="fl-wrap">' +
+      '<path class="fl-a" d="M12 1.8C12 1.8 17.6 7 17.6 13.4C17.6 17.6 15.2 21.6 12 21.6C8.8 21.6 6.4 17.6 6.4 13.4C6.4 10.8 7.6 9 8.9 7.7C9.1 9.3 9.9 10.4 10.8 10.8C10.3 7.3 10.9 4.4 12 1.8Z"/>' +
+      '<path class="fl-b" d="M12 21.6C9.9 21.6 8.5 19.9 8.5 17.7C8.5 15.3 10.7 13.8 12 11.4C13.3 13.8 15.5 15.3 15.5 17.7C15.5 19.9 14.1 21.6 12 21.6Z"/>' +
+      '<path class="fl-c" d="M12 21.6C10.9 21.6 10.2 20.7 10.2 19.6C10.2 18.3 11.3 17.5 12 16.1C12.7 17.5 13.8 18.3 13.8 19.6C13.8 20.7 13.1 21.6 12 21.6Z"/>' +
+      '</g></svg>';
+  }
+  function streakIsLit() { return !!streakState && streakState.played === streakKey(); }
+  function streakFlameClass(lit, current) { return lit ? 'lit st' + streakTier(current) : ''; }
+
+  function renderStreakUI() {
+    if (!streakState) return;
+    const s = streakState, lit = streakIsLit(), tier = streakTier(s.current);
+    if (streakChip) {
+      streakChip.className = 'streak-chip' + (lit ? ' lit' : '');
+      streakChip.innerHTML = flameSvg(streakFlameClass(lit, s.current)) + '<span class="streak-count">' + s.current + '</span>';
+      const label = lit ? `${s.current}-day streak — flame lit today` : (s.current > 0 ? `${s.current}-day streak — play today to keep it` : 'No streak yet — play a maze to start one');
+      streakChip.title = label;
+      streakChip.setAttribute('aria-label', label + '. Open streak details.');
+    }
+    renderStreakShop();
+    const overlay = document.getElementById('streakOverlay');
+    if (!overlay || !overlay.classList.contains('show')) return;
+    document.getElementById('streakHeroFlame').innerHTML = flameSvg(streakFlameClass(lit, s.current));
+    document.getElementById('streakNum').textContent = s.current;
+    document.getElementById('streakTierName').textContent = (lit ? '' : 'Resting · ') + STREAK_TIERS[tier].name + ' flame';
+    document.getElementById('streakBest').textContent = s.best;
+    document.getElementById('streakFreezeNum').textContent = s.freezes;
+    document.getElementById('streakStatus').textContent = lit
+      ? "You've played today — your flame is lit. Come back tomorrow to keep it going."
+      : (s.current > 0 ? `Play any maze today to light your flame and keep your ${s.current}-day streak alive.` : 'Play any maze to light your flame and start a streak.');
+    const maxTier = STREAK_TIERS.length - 1;
+    const bar = document.getElementById('streakBar'), next = document.getElementById('streakNext');
+    if (tier >= maxTier) {
+      bar.style.width = '100%';
+      next.textContent = 'Your flame has reached its final form.';
+    } else {
+      const into = s.current - tier * STREAK_TIER_DAYS, need = STREAK_TIER_DAYS - into;
+      bar.style.width = Math.round(into / STREAK_TIER_DAYS * 100) + '%';
+      next.textContent = `${need} more day${need === 1 ? '' : 's'} to evolve into the ${STREAK_TIERS[tier + 1].name} flame.`;
+    }
+    document.getElementById('streakLadder').innerHTML = STREAK_TIERS.map((t, i) => {
+      const reached = i <= tier;
+      return '<div class="streak-step' + (reached ? ' reached' : '') + (i === tier ? ' current' : '') + '" title="' + t.name + '">' +
+        flameSvg(reached ? 'lit st' + i : '') + '<span>' + (i * STREAK_TIER_DAYS) + (i === maxTier ? '+' : '') + '</span></div>';
+    }).join('');
+  }
+
+  // Called on the first move of any maze (and again each time the day rolls over).
+  function streakRecordPlay() {
+    if (!streakState) return;
+    const todayNum = streakDayNum(streakKey());
+    if (streakState.played === streakKeyFromNum(todayNum)) return;
+    streakAnnounce(streakSettle(streakState, todayNum));
+    const r = streakApplyPlay(streakState, todayNum);
+    streakSave();
+    renderStreakUI();
+    if (r && r.evolved) streakToast(`🔥 Your flame evolved into the ${STREAK_TIERS[streakTier(streakState.current)].name} flame!`);
+    else if (r) streakToast(`🔥 Flame lit — ${streakState.current}-day streak!`);
+  }
+  function streakCheckRollover() {
+    if (!streakState) return;
+    const res = streakSettle(streakState, streakDayNum(streakKey()));
+    if (res) { streakSave(); streakAnnounce(res); }
+    renderStreakUI();
+  }
+
+  // The chip sits in each screen's header, next to the light/dark button.
+  function placeStreakChip(name) {
+    if (!streakChip) return;
+    const scr = screenEls[name];
+    const wrap = scr && scr.querySelector('.game-menu-wrap');
+    if (wrap) {
+      if (streakChip.parentNode !== wrap) wrap.insertBefore(streakChip, wrap.firstChild);
+      streakChip.hidden = false;
+    } else {
+      streakChip.hidden = true;     // e.g. the sign-in screen has no header menu
+    }
+  }
+
+  function renderStreakShop() {
+    const owned = document.getElementById('shopOwnedFreeze');
+    const btn = document.getElementById('btnShopBuyFreeze');
+    if (owned && streakState) owned.textContent = streakState.freezes;
+    if (btn) btn.disabled = state.tokens < FREEZE_COST;
+  }
+  function buyFreeze() {
+    if (state.tokens < FREEZE_COST) { showShopNote(`A streak freeze costs ${FREEZE_COST} tokens — you don't have enough.`, 'error'); return; }
+    state.tokens -= FREEZE_COST;
+    streakState.freezes += 1;
+    saveTokens();
+    streakSave();
+    syncTokenBadges();
+    renderShop();
+    renderStreakUI();
+    showShopNote(`Bought a streak freeze — you now have ${streakState.freezes}. It's used automatically if you miss a day.`, 'success');
+  }
+
+  streakState = streakLoad();
+  streakSave();   // persists the starter freezes the first time
+  streakChip = document.createElement('button');
+  streakChip.id = 'btnStreak';
+  streakChip.type = 'button';
+  streakChip.hidden = true;
+  streakChip.addEventListener('click', () => {
+    document.getElementById('streakOverlay').classList.add('show');
+    renderStreakUI();
+  });
+  document.body.appendChild(streakChip);
+  document.getElementById('btnStreakClose').addEventListener('click', () => document.getElementById('streakOverlay').classList.remove('show'));
+  document.getElementById('btnStreakShop').addEventListener('click', () => {
+    document.getElementById('streakOverlay').classList.remove('show');
+    showScreen('shop');
+  });
+  const btnShopBuyFreeze = document.getElementById('btnShopBuyFreeze');
+  if (btnShopBuyFreeze) btnShopBuyFreeze.addEventListener('click', buyFreeze);
+  streakCheckRollover();
+  setInterval(streakCheckRollover, 60000);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) streakCheckRollover(); });
 
   // ---------- Stash (draw banked peeks/unwinds into the current maze) ----------
   // Lets the player pick a quantity (up to what they own) and pull exactly
@@ -10083,6 +10400,7 @@
       if (screenEls[key]) screenEls[key].style.display = (key === name) ? '' : 'none';
     });
     placeModeToggle(name);
+    placeStreakChip(name);
     if (name !== 'shop') lastScreenBeforeShop = name;
     if (name === 'signin') {
       renderAccountUI();
