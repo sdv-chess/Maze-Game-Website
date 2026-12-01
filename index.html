@@ -2047,11 +2047,11 @@
       </div>
     </div>
 
-    <!-- Install app (shown only when the game isn't already running as an installed app) -->
+    <!-- Get the app: Android browsers get the APK download, iPhone/desktop get the PWA install. Hidden inside the real app. -->
     <div class="card" id="installCard" style="display:none; margin-top:14px;">
       <h2>Get the app</h2>
       <button class="primary" id="btnInstallApp" type="button" style="width:100%;">📲 Install Deep Delve</button>
-      <p class="field-note" id="installNote">Play full-screen from your home screen or Dock. No app store needed.</p>
+      <p class="field-note" id="installNote"></p>
     </div>
   </div>
 </div>
@@ -2724,8 +2724,8 @@
           <p>Signing out first saves your latest changes, then clears this device's copy of your tokens, stash and streak, so the next person to sign in here starts clean. Sign back in and everything returns.</p>
         </section>
         <section>
-          <h4>Install it like an app</h4>
-          <p>On supported browsers you'll see "📲 Install Deep Delve" on the sign-in screen or in the menu — it adds the game to your home screen or Dock so it opens full-screen, no app store needed.</p>
+          <h4>Get the app</h4>
+          <p><b>Android:</b> you'll see "📲 Download Deep Delve for Android" on the sign-in screen or in the menu. Tap it, open the downloaded file and tap Install. If Android blocks it, allow installs from your browser when asked (the app isn't on the Play Store). <b>iPhone, iPad and computers:</b> you'll see "📲 Install Deep Delve" instead — it adds the game to your home screen or Dock so it opens full-screen. Once you're using the app itself, these options disappear.</p>
         </section>
         <section>
           <h4>Your account — quick steps</h4>
@@ -12696,7 +12696,11 @@
 })();
 </script>
 <script>
-  // ---------- PWA: service worker + in-page "Install app" button ----------
+  // ---------- Get the app: Android APK download, or PWA install elsewhere ----------
+  // Update this link whenever you publish a new release on GitHub.
+  var APK_URL = 'https://github.com/sdv-chess/Maze-Game-Website/releases/download/v1.0/DeepDelve-v1.0.apk';
+
+  // Service worker (PWA) — skipped inside the real app.
   if (!window.Capacitor && 'serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
     window.addEventListener('load', function () {
       navigator.serviceWorker.register('sw.js').catch(function () { /* still works as a plain site */ });
@@ -12708,24 +12712,48 @@
     var cardBtn = document.getElementById('btnInstallApp');
     var note = document.getElementById('installNote');
     var menuBtn = document.getElementById('btnInstallMenu');
+    var menuLabel = menuBtn ? menuBtn.querySelector('.game-menu-label') : null;
     var deferred = null;
 
-    function isInstalled() {
+    function isNativeApp() {
+      var c = window.Capacitor;
+      if (!c) return false;
+      return typeof c.isNativePlatform === 'function' ? !!c.isNativePlatform() : true;
+    }
+    function isInstalledPwa() {
       return (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches) || window.navigator.standalone === true;
+    }
+    function isAndroidBrowser() {
+      return /android/i.test(navigator.userAgent || '');
     }
     function setVisible(show) {
       if (card) card.style.display = show ? '' : 'none';
       if (menuBtn) menuBtn.style.display = show ? '' : 'none';
     }
+
+    // ----- Android: download the real app (APK) -----
+    function downloadApk() {
+      var a = document.createElement('a');
+      a.href = APK_URL;
+      a.download = '';
+      a.rel = 'noopener';
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      if (note) note.textContent = 'Downloading… when it finishes, open the file and tap Install. If Android blocks it, tap Settings and allow installs from this browser.';
+      alert('Downloading Deep Delve.\n\nWhen it finishes, open the file and tap Install. If Android blocks it, allow installs from this browser when asked.');
+    }
+
+    // ----- iPhone / iPad / computers: PWA install -----
     function helpText() {
       var ua = navigator.userAgent || '';
       var iOS = /iphone|ipad|ipod/i.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
       if (iOS) return 'On iPhone/iPad: tap the Share button, then "Add to Home Screen".';
-      if (/firefox/i.test(ua)) return 'Firefox on Android: open the menu and tap "Install". On a computer, open this page in Chrome, Edge, Brave or Safari to install it.';
+      if (/firefox/i.test(ua)) return 'On a computer, open this page in Chrome, Edge, Brave or Safari to install it.';
       if (/safari/i.test(ua) && !/chrome|chromium|crios|android/i.test(ua)) return 'In Safari on Mac: choose File \u2192 Add to Dock.';
       return 'Open your browser\'s menu and choose "Install app" (or "Add to Home screen").';
     }
-    async function doInstall(fromMenu) {
+    async function doInstallPwa(fromMenu) {
       if (deferred) {
         deferred.prompt();
         try { await deferred.userChoice; } catch (e) { /* ignore */ }
@@ -12736,7 +12764,25 @@
       if (fromMenu) alert(msg); else if (note) note.textContent = msg;
     }
 
-    if (window.Capacitor || isInstalled()) return;          // already running as an app: hide everything
+    // Inside the real app: hide everything.
+    if (isNativeApp()) { setVisible(false); return; }
+
+    if (isAndroidBrowser()) {
+      // Android: offer the real app.
+      if (cardBtn) cardBtn.textContent = '📲 Download Deep Delve for Android';
+      if (menuLabel) menuLabel.textContent = 'Download Android app';
+      if (note) note.textContent = 'The full Android app, free. No Play Store needed. After it downloads, open the file and tap Install.';
+      setVisible(true);
+      if (cardBtn) cardBtn.addEventListener('click', downloadApk);
+      if (menuBtn) menuBtn.addEventListener('click', downloadApk);
+      return;
+    }
+
+    // Everyone else (iPhone, iPad, computers): PWA install, hidden once installed.
+    if (isInstalledPwa()) return;
+    if (cardBtn) cardBtn.textContent = '📲 Install Deep Delve';
+    if (menuLabel) menuLabel.textContent = 'Install app';
+    if (note) note.textContent = 'Play full-screen from your home screen or Dock. No app store needed.';
     setVisible(true);
 
     window.addEventListener('beforeinstallprompt', function (e) {
@@ -12745,8 +12791,8 @@
     });
     window.addEventListener('appinstalled', function () { deferred = null; setVisible(false); });
 
-    if (cardBtn) cardBtn.addEventListener('click', function () { doInstall(false); });
-    if (menuBtn) menuBtn.addEventListener('click', function () { doInstall(true); });
+    if (cardBtn) cardBtn.addEventListener('click', function () { doInstallPwa(false); });
+    if (menuBtn) menuBtn.addEventListener('click', function () { doInstallPwa(true); });
   })();
 </script>
 <script>
