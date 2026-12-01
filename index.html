@@ -2229,7 +2229,7 @@
           <span class="shop-balance-label">Your balance</span>
           <span class="shop-balance-amount">🪙 <span id="shopTokenCount">0</span></span>
         </div>
-        <p class="field-note">Everyone gets 10 free tokens the first time they play. Spend them here to buy as many peeks and unwinds as you like — they're banked in your stash, and you choose how many to draw into whatever maze you're playing from the stash controls on the game screen.</p>
+        <p class="field-note">Everyone gets 10 free tokens to start, saved to your account so they follow you to every device. Spend them here to buy as many peeks and unwinds as you like — they're banked in your stash, and you choose how many to draw into whatever maze you're playing from the stash controls on the game screen.</p>
       </div>
 
       <div class="card">
@@ -2410,7 +2410,7 @@
           <span class="reveal-chevron">▾</span>
         </button>
         <div class="themes" id="themeSelect"></div>
-        <p class="field-note" id="themeNote">Pick a look for the cave — your choice is remembered on this device. More themes unlock as you solve every Level-mode level in order — skipping ahead doesn't count.</p>
+        <p class="field-note" id="themeNote">Pick a look for the cave — your choice is saved to your account. More themes unlock as you solve every Level-mode level in order — skipping ahead doesn't count.</p>
       </div>
     </div>
 
@@ -2575,7 +2575,7 @@
       <h3 id="helpPageTitle">🎯 Basics</h3>
       <button class="secondary" id="btnHowToPlayClose" aria-label="Close">✕</button>
     </div>
-    <div class="help-page-count" id="helpPageCount">Page 1 of 8</div>
+    <div class="help-page-count" id="helpPageCount">Page 1 of 13</div>
 
     <!-- Tapping the hamburger above opens this list. Every page in the
          manual is named here — tap one to jump straight to it. -->
@@ -2588,15 +2588,31 @@
         </button>
         <button class="help-nav-item" type="button" data-page="mazetypes">
           <span class="help-nav-emoji">🧩</span>
-          <span class="help-nav-text"><span class="help-nav-title">Maze types</span><span class="help-nav-sub">Sizes, custom mazes, Level mode</span></span>
+          <span class="help-nav-text"><span class="help-nav-title">Maze types</span><span class="help-nav-sub">Sizes, Sprint, Marathon, Custom, Level</span></span>
+        </button>
+        <button class="help-nav-item" type="button" data-page="daily">
+          <span class="help-nav-emoji">🗓️</span>
+          <span class="help-nav-text"><span class="help-nav-title">Daily Maze</span><span class="help-nav-sub">One shared maze a day, leaderboard</span></span>
         </button>
         <button class="help-nav-item" type="button" data-page="saving">
           <span class="help-nav-emoji">💾</span>
-          <span class="help-nav-text"><span class="help-nav-title">Saving your progress</span><span class="help-nav-sub">Accounts, history</span></span>
+          <span class="help-nav-text"><span class="help-nav-title">Saving your progress</span><span class="help-nav-sub">Accounts, sync, passwords, install</span></span>
+        </button>
+        <button class="help-nav-item" type="button" data-page="streak">
+          <span class="help-nav-emoji">🔥</span>
+          <span class="help-nav-text"><span class="help-nav-title">Streak flame</span><span class="help-nav-sub">Daily streaks, freezes, flame colours</span></span>
+        </button>
+        <button class="help-nav-item" type="button" data-page="shop">
+          <span class="help-nav-emoji">🪙</span>
+          <span class="help-nav-text"><span class="help-nav-title">Shop &amp; stash</span><span class="help-nav-sub">Tokens, peeks, unwinds, freezes</span></span>
+        </button>
+        <button class="help-nav-item" type="button" data-page="friends">
+          <span class="help-nav-emoji">👥</span>
+          <span class="help-nav-text"><span class="help-nav-title">Friends</span><span class="help-nav-sub">Add friends, race invites</span></span>
         </button>
         <button class="help-nav-item" type="button" data-page="multiplayer">
           <span class="help-nav-emoji">🏁</span>
-          <span class="help-nav-text"><span class="help-nav-title">Multiplayer</span><span class="help-nav-sub">Live races against a friend</span></span>
+          <span class="help-nav-text"><span class="help-nav-title">Multiplayer</span><span class="help-nav-sub">Live races, chat, voice, rematches</span></span>
         </button>
         <button class="help-nav-item" type="button" data-page="challenge">
           <span class="help-nav-emoji">📤</span>
@@ -2608,11 +2624,15 @@
         </button>
         <button class="help-nav-item" type="button" data-page="collecting">
           <span class="help-nav-emoji">🏅</span>
-          <span class="help-nav-text"><span class="help-nav-title">Collecting</span><span class="help-nav-sub">Badges, flair, themes</span></span>
+          <span class="help-nav-text"><span class="help-nav-title">Collecting</span><span class="help-nav-sub">Badges, flair, themes, explorers</span></span>
+        </button>
+        <button class="help-nav-item" type="button" data-page="insights">
+          <span class="help-nav-emoji">📊</span>
+          <span class="help-nav-text"><span class="help-nav-title">Insights &amp; sharing</span><span class="help-nav-sub">Your stats, share cards</span></span>
         </button>
         <button class="help-nav-item" type="button" data-page="settings">
           <span class="help-nav-emoji">⚙️</span>
-          <span class="help-nav-text"><span class="help-nav-title">Settings</span><span class="help-nav-sub">Sound</span></span>
+          <span class="help-nav-text"><span class="help-nav-title">Settings</span><span class="help-nav-sub">Sound, fog, light/dark, pause</span></span>
         </button>
       </div>
     </div>
@@ -2651,9 +2671,37 @@
           <p>Pick Small, Medium or Large in the size panel, or choose Custom and set your own width and height (5–300 cells per side). However big the maze, each cell is always drawn at a fixed, legible size — if the maze is bigger than the window, the maze view scrolls instead of shrinking cells down to invisible specks. A small hint appears under the maze whenever that's the case.</p>
         </section>
         <section>
+          <h4>Sprint, Marathon &amp; time limits</h4>
+          <p><b>⚡ Sprint</b> is a small 8×8 maze against a 1:00 clock, built for a quick, snappy solve. <b>🏔️ Marathon</b> is a sprawling 60×60 grind that scrolls as you move. <b>Small</b> mazes also run on a 2:30 limit. The clock starts on your first move, and if it runs out before you reach the torch the run ends. Medium, Large, Daily, Level and Marathon are untimed. In Custom mazes you can set your own time limit, hints and unwinds.</p>
+        </section>
+        <section>
+          <h4>Daily</h4>
+          <p>Pick <b>Daily</b> for the shared maze of the day — see the Daily Maze page.</p>
+        </section>
+        <section>
           <h4>Level mode</h4>
-          <p>Choose "Level" in the size panel to play through an endless staircase of mazes that gets bigger and tougher every time. Level 1 starts small and square; from there, width and height grow at different rates level to level, so you'll get wide levels, tall levels, and everything in between rather than a plain square every time. By the higher levels the mazes are comfortably past 100 cells on a side.</p>
+          <p>Choose "Level" in the size panel to play through an endless staircase of mazes that gets bigger and tougher every time. Level 1 starts small and square; from there, width and height grow at different rates level to level, so you'll get wide levels, tall levels, and everything in between rather than a plain square every time. By the higher levels the mazes are comfortably past 100 cells on a side. Difficulty stops climbing at level 250.</p>
           <p>Use "◀ Prev level" / "Next level ▶" to step through levels, or type a number into "Jump to level #" and tap "Go" to skip straight to it, then tap "Start Level" to generate it. After solving a level maze, the win screen offers a "Next level ▶" button to immediately move on to the next, harder maze. As with any large maze, the view scrolls to follow your character rather than shrinking cells away.</p>
+        </section>
+      </div>
+
+      <div class="help-page" data-page="daily">
+        <p class="help-page-intro"><b>In short:</b> everyone gets the exact same maze each day — solve it as fast as you can and climb today's leaderboard.</p>
+        <section>
+          <h4>One maze for everyone</h4>
+          <p>Pick <b>Daily</b> in the size panel. The maze is built from today's date, so every player around the world gets the identical layout, and tomorrow brings a new one. It resets at your local midnight. The Daily is a fixed 18×14 maze.</p>
+        </section>
+        <section>
+          <h4>Today's leaderboard</h4>
+          <p>Tap "🏆 Today's leaderboard" to see the fastest signed-in solvers. Players are ranked by time, with fewer moves breaking ties. You can solve the Daily as many times as you like — only your best result for the day is kept — and you'll see your own rank underneath. You need to be signed in to appear on the board.</p>
+        </section>
+        <section>
+          <h4>Champion crowns</h4>
+          <p>Whoever finished #1 yesterday is shown as the champion. Winning more daily titles upgrades your crown: 👑 Champion (1 title), 👑👑 Champion Elite (3), 👑👑👑 Champion Legend (7) and 👑✨ Eternal Champion (15).</p>
+        </section>
+        <section>
+          <h4>It counts toward your streak too</h4>
+          <p>Solving the Daily lights your streak flame like any other maze, and it's saved to your solve history under its own Daily category.</p>
         </section>
       </div>
 
@@ -2664,11 +2712,84 @@
           <p>Create an account to track your solved mazes and badges, and to pick a maze back up right where you left it. Your solve history is grouped by maze category — Small, Medium, Large, Custom and Level Mode are all kept separate, so your custom-size solves and your Level mode progress never get mixed together.</p>
         </section>
         <section>
+          <h4>Synced across every device</h4>
+          <p>Sign in on your phone app, the website on your phone or the website on a laptop and you'll see the same progress everywhere. Solves, history, badges, flair, friends, the maze you were in the middle of, <b>and</b> your streak, streak freezes, tokens, stash and settings (sound, fog of war, braided paths, collectibles, theme and light/dark mode) are all saved to your account. Anything you do on one device appears on the others within a few seconds of opening or refocusing them. Custom explorer images are the one exception — they only last for the current session.</p>
+        </section>
+        <section>
+          <h4>Recovery email &amp; forgot password</h4>
+          <p>In the Account card you can connect an email address. Once you confirm it from the link we send, you can use "Forgot password?" on the sign-in screen to get a reset link. You still sign in with your username as normal. If you never connected an email, there's no way to reset a forgotten password.</p>
+        </section>
+        <section>
+          <h4>Signing out</h4>
+          <p>Signing out first saves your latest changes, then clears this device's copy of your tokens, stash and streak, so the next person to sign in here starts clean. Sign back in and everything returns.</p>
+        </section>
+        <section>
+          <h4>Install it like an app</h4>
+          <p>On supported browsers you'll see "📲 Install Deep Delve" on the sign-in screen or in the menu — it adds the game to your home screen or Dock so it opens full-screen, no app store needed.</p>
+        </section>
+        <section>
           <h4>Your account — quick steps</h4>
           <p>Your account, badges, history and in-progress maze are all saved online under your username.</p>
           <p>1. In the Account card, type a username and password and tap <b>Create account</b>.</p>
           <p>2. That's it — every solve, and your current maze, is saved to your account automatically as you play. No codes to copy or files to manage.</p>
           <p>3. Coming back later, on this device or a new one: just sign in with the same username and password, and everything picks up right where you left off.</p>
+          <p>Your solve history is shown grouped by maze type, and you can resume your last unfinished maze from the "↩ Resume last maze" button in the Account card.</p>
+        </section>
+      </div>
+
+      <div class="help-page" data-page="streak">
+        <p class="help-page-intro"><b>In short:</b> solve at least one maze a day to keep your flame lit and your streak growing — streak freezes protect you when you miss a day.</p>
+        <section>
+          <h4>The flame</h4>
+          <p>The 🔥 flame sits in the header of every screen (except sign-in), next to the light/dark button, with your streak count beside it. Tap it for your streak, best streak, freezes left and progress to the next colour. The flame lights up the moment you <b>solve a maze</b> — any mode counts: sizes, Daily, Level, Sprint, Marathon, Custom or a race. Just playing without finishing doesn't count. If you haven't solved one yet today, the flame stays grey.</p>
+        </section>
+        <section>
+          <h4>Streak freezes</h4>
+          <p>You start with 3 ❄️ freezes. Each fully missed day uses one automatically, so your streak survives. If you miss a day and have no freezes left, the streak resets to 0. You can buy more in the Shop. Freezes only protect missed days — you still need to solve a maze to extend the streak.</p>
+        </section>
+        <section>
+          <h4>Flame colours</h4>
+          <p>Every 10 days your flame evolves: Ember (orange) 0–9, Gilded (gold) 10–19, Verdant (green) 20–29, Glacial (cyan) 30–39, Azure (blue) 40–49, Amethyst (violet) 50–59, Nebula (magenta) 60–69, Starfire (white) 70–79, and Prismatic (animated rainbow) from 80 days on. A message appears when your flame lights, a freeze is used, your streak ends or your flame evolves.</p>
+        </section>
+        <section>
+          <h4>Synced everywhere</h4>
+          <p>Your streak, best streak and freezes are saved to your account, so solving on your phone lights the flame on the website too. The 🔥 streak shown in Insights and your account summary is this same streak.</p>
+        </section>
+      </div>
+
+      <div class="help-page" data-page="shop">
+        <p class="help-page-intro"><b>In short:</b> spend tokens in the Shop on extra peeks, unwinds and streak freezes — banked items wait in your stash until you use them.</p>
+        <section>
+          <h4>Tokens</h4>
+          <p>Everyone starts with 10 free tokens (🪙). Your balance shows next to the Shop button in the menu and on the Shop screen. Tokens are saved to your account, so they follow you to any device you sign in on.</p>
+        </section>
+        <section>
+          <h4>What you can buy</h4>
+          <p><b>👁️ Peek</b> costs 1 token, <b>🔙 Unwind</b> costs 1 token, and <b>❄️ Streak Freeze</b> costs 3 tokens (see the Streak flame page). You can buy as many as you like.</p>
+        </section>
+        <section>
+          <h4>Your stash</h4>
+          <p>Peeks and unwinds you buy are banked in your stash rather than applied straight away. Once you have some, a "🎒 Your stash" panel appears on the game screen: pick how many to draw into the maze you're playing and tap <b>Use</b>. Whatever you don't draw stays banked for later mazes. Drawn unwinds also survive restarting the same maze. Streak freezes aren't drawn from the stash — they're used automatically.</p>
+        </section>
+        <section>
+          <h4>Synced everywhere</h4>
+          <p>Your token balance, stash and freezes are all saved to your account, so a purchase on one device shows up on every other device.</p>
+        </section>
+      </div>
+
+      <div class="help-page" data-page="friends">
+        <p class="help-page-intro"><b>In short:</b> add friends by username, then race them straight from your friends list.</p>
+        <section>
+          <h4>Adding friends</h4>
+          <p>Open "👥 Friends" from the menu, type a player's username under "Add a friend" and send the request. When someone sends you one, it appears under Requests with <b>Accept</b> and <b>Decline</b> buttons, and a count badge on the Friends menu item tells you something is waiting.</p>
+        </section>
+        <section>
+          <h4>Your friends list</h4>
+          <p>Each friend has a <b>🏁 Race</b> button that invites them to a live race, and a <b>Remove</b> button (it asks you to confirm). You can also cancel a request you've sent that hasn't been answered yet.</p>
+        </section>
+        <section>
+          <h4>Live notifications</h4>
+          <p>If a friend is online, you get a pop-up when they send a request, accept yours or invite you to race — with a button to jump straight to it. Race invites also collect under "📨 Race invites" on the Multiplayer screen.</p>
         </section>
       </div>
 
@@ -2681,6 +2802,18 @@
         <section>
           <h4>Racing live</h4>
           <p>Everyone in the room solves the exact same maze at the same time, and you can see each other moving through it as you go — first to the torch wins. The sidebar's "Live race" card shows the room code, buttons to copy the code or a shareable link, and a roster with each racer's live move count.</p>
+        </section>
+        <section>
+          <h4>Starting, rematches &amp; invites</h4>
+          <p>The host taps "🚀 Start race" once everyone is in; joiners see "Waiting for the host to start the race…" until then. When it's over the host can tap "🔄 Rematch" for another round on a fresh maze. You can also invite a friend straight from your Friends list, and invites you receive collect under "📨 Race invites". Race size options include Small, Medium, Large, Sprint, Marathon and Custom.</p>
+        </section>
+        <section>
+          <h4>Chat, voice &amp; camera</h4>
+          <p>The Live race card has a text chat for the room. You can also tap "🎤 Join voice chat" to talk to the other racers, with mute and "📹 Camera on" controls once you've joined. Voice and camera run directly between players and ask your browser for permission first.</p>
+        </section>
+        <section>
+          <h4>Battle history</h4>
+          <p>When you leave a race that someone else joined, your result is saved. Tap "📜 Battle history" on the Multiplayer screen to look back at your past races.</p>
         </section>
         <section>
           <h4>The sidebar while racing</h4>
@@ -2720,12 +2853,17 @@
         <p class="help-page-intro"><b>In short:</b> earn badges by playing, unlock themes strictly in Level-mode order, and equip any badge as flair beside your name.</p>
         <section>
           <h4>Badges</h4>
-          <p>Earn badges for milestones, speed runs, flawless solves, Level mode progress and more. Tap any badge in the Badges panel to see its full name, rank and requirements, whether it's unlocked or not. The rarest one, "Deep Completionist," unlocks only once you've solved every single level from 1 through 100 — none skipped.</p>
+          <p>Earn badges for milestones, speed runs, flawless solves, record-breaking runs, Level mode progress and more. Placing #1 on the Daily leaderboard also earns evolving Champion crowns. Tap any badge in the Badges panel to see its full name, rank and requirements, whether it's unlocked or not. The rarest one, "Deep Completionist," unlocks only once you've solved every single level from 1 through 100 — none skipped.</p>
         </section>
         <section>
           <h4>Themes</h4>
-          <p>Pick a look for the cave from the Theme panel — every color in the maze and the interface switches with it. Your pick is remembered on this device, whether or not you're signed in.</p>
-          <p>Five themes are free from the start, plus a sixth, always-free Clear Sight theme built for colorblind accessibility — it swaps every red/green-dependent color pairing for a blue/orange/yellow palette with strong contrast, so walls, trail, and the finish marker stay distinguishable regardless of color vision. The rest are locked (🔒) behind Level mode, and they unlock strictly in order: a locked theme only opens up once you've <b>solved every single level from 1 up to its unlock number, with none skipped</b>. Jumping straight to a high level and solving it does not unlock anything by itself — you have to clear each level along the way first. Tap a locked theme to see exactly which level you still need.</p>
+          <p>Pick a look for the cave from the Theme panel — every color in the maze and the interface switches with it. Your pick is saved to your account.</p>
+          <p>Your theme and light/dark mode are saved to your account and follow you to your other devices.</p>
+          <p>Five themes are free from the start (Deep Delve, Sunset Dunes, Neon Arcade, Frostbite and Forest Glade), plus a sixth, always-free Clear Sight theme built for colorblind accessibility — it swaps every red/green-dependent color pairing for a blue/orange/yellow palette with strong contrast, so walls, trail, and the finish marker stay distinguishable regardless of color vision. The rest are locked (🔒) behind Level mode, and they unlock strictly in order: a locked theme only opens up once you've <b>solved every single level from 1 up to its unlock number, with none skipped</b>. Jumping straight to a high level and solving it does not unlock anything by itself — you have to clear each level along the way first. Tap a locked theme to see exactly which level you still need. The six locked themes open at level 10 (Molten Core), 25 (Crystal Cavern), 50 (Void Rift), 100 (Golden Sanctum), 200 (Abyssal Reef) and 250 (Astral Ascension).</p>
+        </section>
+        <section>
+          <h4>Explorers</h4>
+          <p>Choose who walks the cave from "Choose your explorer": Fox, Cat, Human, Human (Male), Camel, Robot, Penguin or Owl, or upload / link your own image as a Custom explorer. Each theme starts you off with an explorer that suits it, and you can switch any time. Custom images only last for the current session.</p>
         </section>
         <section>
           <h4>Flair</h4>
@@ -2733,11 +2871,43 @@
         </section>
       </div>
 
+      <div class="help-page" data-page="insights">
+        <p class="help-page-intro"><b>In short:</b> Insights summarises your progress, and every win can become a share card.</p>
+        <section>
+          <h4>Insights</h4>
+          <p>Open "📊 Insights" from the menu for your stats at a glance: mazes solved, day streak, best streak, clean solves (%), badges unlocked and themes unlocked. Below that you'll see how far you've cleared Level mode in a row from Level 1, plus your best moves, best time and average time for each maze type.</p>
+        </section>
+        <section>
+          <h4>Share your win</h4>
+          <p>On the win screen, tap "📤 Share" to open a share card for that run. From there you can download it as an image, copy it as text, or send it through your device's share sheet where available. This works whether or not you're signed in.</p>
+        </section>
+        <section>
+          <h4>Feedback</h4>
+          <p>Found a bug or have an idea? Open "✉️ Feedback" from the menu and it prepares an email to the developer in your mail app.</p>
+        </section>
+      </div>
+
       <div class="help-page" data-page="settings">
-        <p class="help-page-intro"><b>In short:</b> a soft tick, chime, and dead-end tone play as you move — toggle the whole set on or off from the Actions card.</p>
+        <p class="help-page-intro"><b>In short:</b> the Actions card holds your sound, fog, braided-path and collectible switches, plus pause, restart and new maze — all remembered on your account.</p>
         <section>
           <h4>Sound</h4>
-          <p>A soft tick plays with each step, a chime when you reach the torch, and a low tone if you hit a dead end. Tap "🔊 Sound: On" in the Actions card to mute or unmute — your choice is remembered on this device.</p>
+          <p>A soft tick plays with each step, a chime when you reach the torch, and a low tone if you hit a dead end. Tap "🔊 Sound: On" in the Actions card to mute or unmute.</p>
+        </section>
+        <section>
+          <h4>Fog of war, braided paths &amp; collectibles</h4>
+          <p>"🌫️ Fog of war" only lights the cave near you. "🔀 Braided paths" opens some dead ends into loops, and "💎 Collectibles" (available once braided paths is on) adds loot — see the Basics page. Braided paths and collectibles apply the next time you generate a maze. The race screen has its own separate set of these switches.</p>
+        </section>
+        <section>
+          <h4>New maze, restart &amp; pause</h4>
+          <p>"New maze" generates a fresh layout (asking first if you're mid-run), "Restart this maze" replays the same one, and "⏸ Pause" freezes the clock. The game also remembers your unfinished maze so you can resume it later, from any device.</p>
+        </section>
+        <section>
+          <h4>Light &amp; dark mode</h4>
+          <p>The light/dark button in the header switches the whole interface, and the maze colours follow. Your choice is saved to your account.</p>
+        </section>
+        <section>
+          <h4>Controls on touch screens</h4>
+          <p>Besides the on-screen arrows and <span class="key">W</span><span class="key">A</span><span class="key">S</span><span class="key">D</span> / arrow keys, you can swipe anywhere on the maze to move. Phones also give a small vibration when you finish a maze or hit a dead end, where supported.</p>
         </section>
       </div>
     </div>
@@ -3752,7 +3922,7 @@
   if (modeToggleBtn) {
     modeToggleBtn.addEventListener('click', () => applyMode(isLightMode() ? 'dark' : 'light'));
   }
-  const THEME_NOTE_DEFAULT = 'Pick a look for the cave — your choice is remembered on this device. More themes unlock as you solve every Level-mode level in order — skipping ahead doesn\'t count.';
+  const THEME_NOTE_DEFAULT = 'Pick a look for the cave — your choice is saved to your account. More themes unlock as you solve every Level-mode level in order — skipping ahead doesn\'t count.';
   const charSelect = document.getElementById('charSelect');
   const charRevealToggle = document.getElementById('charRevealToggle');
   const charRevealLabel = document.getElementById('charRevealLabel');
@@ -10217,15 +10387,20 @@
   // name; tapping one jumps straight to it, closes the list, and updates
   // the header title and "Page x of y" counter. Prev/Next step through
   // the same order for anyone paging through top to bottom instead.
-  const helpPageOrder = ['basics', 'mazetypes', 'saving', 'multiplayer', 'challenge', 'replay', 'collecting', 'settings'];
+  const helpPageOrder = ['basics', 'mazetypes', 'daily', 'saving', 'streak', 'shop', 'friends', 'multiplayer', 'challenge', 'replay', 'collecting', 'insights', 'settings'];
   const helpPageMeta = {
     basics:      { emoji: '🎯', title: 'Basics' },
     mazetypes:   { emoji: '🧩', title: 'Maze types' },
+    daily:       { emoji: '🗓️', title: 'Daily Maze' },
     saving:      { emoji: '💾', title: 'Saving your progress' },
+    streak:      { emoji: '🔥', title: 'Streak flame' },
+    shop:        { emoji: '🪙', title: 'Shop & stash' },
+    friends:     { emoji: '👥', title: 'Friends' },
     multiplayer: { emoji: '🏁', title: 'Multiplayer' },
     challenge:   { emoji: '📤', title: 'Challenge a friend' },
     replay:      { emoji: '📺', title: 'Replay & practice' },
     collecting:  { emoji: '🏅', title: 'Collecting' },
+    insights:    { emoji: '📊', title: 'Insights & sharing' },
     settings:    { emoji: '⚙️', title: 'Settings' },
   };
   let helpCurrentPage = helpPageOrder[0];
