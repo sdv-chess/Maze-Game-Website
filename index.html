@@ -6077,6 +6077,34 @@
     return { evolved: streakTier(s.current) > before };
   }
 
+  // Carries over streaks from solved mazes already saved on the account, since
+  // the flame only started tracking from when it was added. Pure (testable).
+  function streakMergeSolved(s, solvedDayNums, todayNum) {
+    if (!solvedDayNums.length) return false;
+    const days = Array.from(new Set(solvedDayNums)).sort((a, b) => a - b);
+    let best = 1, run = 1;
+    for (let i = 1; i < days.length; i++) {
+      run = days[i] - days[i - 1] === 1 ? run + 1 : 1;
+      if (run > best) best = run;
+    }
+    const L = days[days.length - 1], R = run;      // R = solved-day run ending on the last solved day
+    const N = s.last ? streakDayNum(s.last) : null;
+    let cand = 0, candLast = L, changed = false;
+    if (s.current > 0 && N !== null && N >= L && (N - s.current + 1) <= L + 1) {
+      cand = R + (N - L); candLast = N;             // flame play continues straight on from those solves
+    } else if (todayNum - L <= 1 && (N === null || s.current === 0 || N < L)) {
+      cand = R; candLast = L;
+    }
+    if (cand > s.current) {
+      s.current = cand; s.last = streakKeyFromNum(candLast);
+      if (candLast === todayNum) s.played = s.last;
+      changed = true;
+    }
+    if (best > s.best) { s.best = best; changed = true; }
+    if (s.current > s.best) { s.best = s.current; changed = true; }
+    return changed;
+  }
+
   let streakToastTimer = null;
   function streakToast(msg) {
     let el = document.getElementById('streakToast');
@@ -6161,8 +6189,15 @@
     if (r && r.evolved) streakToast(`🔥 Your flame evolved into the ${STREAK_TIERS[streakTier(streakState.current)].name} flame!`);
     else if (r) streakToast(`🔥 Flame lit — ${streakState.current}-day streak!`);
   }
+
+  function streakBackfill() {
+    if (!streakState || !state.solvedRecords || !state.solvedRecords.length) return;
+    const nums = state.solvedRecords.map(r => streakDayNum(streakKey(new Date(r.date)))).filter(n => !isNaN(n));
+    if (streakMergeSolved(streakState, nums, streakDayNum(streakKey()))) { streakSave(); renderStreakUI(); }
+  }
   function streakCheckRollover() {
     if (!streakState) return;
+    streakBackfill();
     const res = streakSettle(streakState, streakDayNum(streakKey()));
     if (res) { streakSave(); streakAnnounce(res); }
     renderStreakUI();
@@ -6171,6 +6206,7 @@
   // The chip sits in each screen's header, next to the light/dark button.
   function placeStreakChip(name) {
     if (!streakChip) return;
+    streakBackfill();
     const scr = screenEls[name];
     const wrap = scr && scr.querySelector('.game-menu-wrap');
     if (wrap) {
