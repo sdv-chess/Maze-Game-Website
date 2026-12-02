@@ -1991,6 +1991,21 @@
   html.light .maze-frame .maze-scroll {
     box-shadow: 0 0 0 1px color-mix(in srgb, var(--violet) 50%, rgba(60, 40, 20, 0.1)), 0 6px 18px rgba(60, 40, 20, 0.14);
   }
+  /* ---------- Offline mode chip ---------- */
+  .net-chip {
+    position: fixed; left: 12px; bottom: calc(12px + env(safe-area-inset-bottom, 0px)); z-index: 850;
+    max-width: min(86vw, 330px); padding: 8px 12px; border-radius: 12px;
+    background: var(--panel); border: 1px solid var(--border); color: var(--text);
+    font-size: 11.5px; line-height: 1.4; box-shadow: 0 6px 20px rgba(0,0,0,0.35);
+    cursor: pointer; display: none; align-items: center; gap: 8px; -webkit-tap-highlight-color: transparent;
+  }
+  .net-chip.show { display: flex; }
+  .net-chip .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--amber); flex: none; }
+  .net-chip.syncing .dot { background: var(--teal); animation: netPulse 1s ease-in-out infinite; }
+  .net-chip.synced .dot { background: var(--teal); }
+  .net-chip.error .dot { background: var(--coral); }
+  .net-chip.compact { padding: 5px 10px; font-size: 11px; opacity: 0.9; }
+  @keyframes netPulse { 0%, 100% { opacity: 0.35; } 50% { opacity: 1; } }
 </style>
 </head>
 <body>
@@ -3273,7 +3288,161 @@
   // ---------- Online accounts (Supabase) ----------
   const SUPABASE_URL = 'https://mfcpytxbfpbdrozkefnh.supabase.co';
   const SUPABASE_ANON_KEY = 'sb_publishable_z178rstI26f1SsZM2FVRRQ_Clltr6u-';
-  const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+  // ---------- Offline mode: network awareness ----------
+  // navigator.onLine alone is unreliable (it says "online" on a dead Wi-Fi), so
+  // every Supabase request goes through sbFetch below. It enforces a timeout and
+  // records whether a *real* request just succeeded or failed; while the network
+  // looks down a light probe retries until a request gets through again.
+  const SB_FETCH_TIMEOUT_MS = 15000;
+  const NET_PROBE_MS = 6000;
+  const SUPABASE_JS_URL = 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2';
+  const net = { up: navigator.onLine !== false, sdkMissing: false, probeTimer: null, listeners: [] };
+  function netIsOnline() { return net.up; }
+  function netEmit() {
+    net.listeners.slice().forEach(fn => { try { fn(net.up); } catch (e) { /* a listener must never break networking */ } });
+  }
+  function netMarkOk() {
+    if (!net.up) {
+      net.up = true;
+      clearTimeout(net.probeTimer); net.probeTimer = null;
+      netEmit();
+    }
+  }
+  function netMarkFail() {
+    if (net.up) { net.up = false; netEmit(); }
+    netSchedProbe(NET_PROBE_MS);
+  }
+  function netSchedProbe(ms) {
+    if (net.probeTimer) return;
+    net.probeTimer = setTimeout(() => { net.probeTimer = null; netProbe(); }, ms);
+  }
+  function netProbe() {
+    if (net.up && !net.sdkMissing) return Promise.resolve();
+    if (net.sdkMissing) {
+      return netLoadSdk().then(ok => {
+        if (ok) return sbFetch(SUPABASE_URL + '/auth/v1/health', { headers: { apikey: SUPABASE_ANON_KEY }, cache: 'no-store' }).catch(() => {});
+        netSchedProbe(NET_PROBE_MS);
+      });
+    }
+    // Any HTTP response (even an error status) proves the network is reachable.
+    return sbFetch(SUPABASE_URL + '/auth/v1/health', { headers: { apikey: SUPABASE_ANON_KEY }, cache: 'no-store' }).catch(() => {});
+  }
+  function sbFetch(input, init) {
+    const ctrl = (typeof AbortController !== 'undefined') ? new AbortController() : null;
+    let timedOut = false;
+    const timer = ctrl ? setTimeout(() => { timedOut = true; ctrl.abort(); }, SB_FETCH_TIMEOUT_MS) : null;
+    let opts = init;
+    if (ctrl) {
+      const outer = init && init.signal;
+      if (outer) { if (outer.aborted) ctrl.abort(); else outer.addEventListener('abort', () => ctrl.abort()); }
+      opts = Object.assign({}, init, { signal: ctrl.signal });
+    }
+    return fetch(input, opts).then(res => {
+      clearTimeout(timer);
+      netMarkOk();
+      return res;
+    }, err => {
+      clearTimeout(timer);
+      // A request the caller itself cancelled says nothing about connectivity.
+      if (!(err && err.name === 'AbortError' && !timedOut)) netMarkFail();
+      throw err;
+    });
+  }
+  window.addEventListener('online', () => { netSchedProbe(0); });
+  window.addEventListener('offline', () => { if (net.up) { net.up = false; netEmit(); } netSchedProbe(NET_PROBE_MS); });
+
+  // If supabase-js could not be loaded (offline and never cached), the game still
+  // has to start: this stand-in answers every call with a network-style error.
+  function makeOfflineStub() {
+    const err = { name: 'AuthRetryableFetchError', message: 'Offline: the sign-in library did not load.', status: 0 };
+    const result = { data: null, error: err };
+    const chain = new Proxy(function () {}, {
+      get(_t, prop) { if (prop === 'then') return (ok, bad) => Promise.resolve(result).then(ok, bad); return chain; },
+      apply() { return chain; }
+    });
+    const authRes = (data) => () => Promise.resolve({ data, error: err });
+    return {
+      auth: {
+        getSession: authRes({ session: null }), getUser: authRes({ user: null }),
+        signInWithPassword: authRes({ user: null, session: null }), signUp: authRes({ user: null, session: null }),
+        updateUser: authRes({ user: null }), resetPasswordForEmail: authRes({}),
+        signOut: () => Promise.resolve({ error: err }),
+        onAuthStateChange: () => ({ data: { subscription: { unsubscribe() {} } } })
+      },
+      from: () => chain,
+      rpc: () => chain,
+      channel: () => {
+        const ch = {
+          on() { return ch; },
+          subscribe(cb) { setTimeout(() => { if (cb) cb('CHANNEL_ERROR'); }, 0); return ch; },
+          send() { return Promise.resolve('error'); }, track() { return Promise.resolve('error'); },
+          untrack() { return Promise.resolve('error'); }, unsubscribe() { return Promise.resolve('ok'); },
+          presenceState() { return {}; }
+        };
+        return ch;
+      },
+      removeChannel: () => Promise.resolve('ok')
+    };
+  }
+  function makeSbClient() {
+    return window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY, { global: { fetch: sbFetch } });
+  }
+  function netLoadSdk() {
+    return new Promise(resolve => {
+      const s = document.createElement('script');
+      s.src = SUPABASE_JS_URL;
+      s.onload = () => {
+        if (window.supabase && window.supabase.createClient) { sb = makeSbClient(); net.sdkMissing = false; resolve(true); }
+        else resolve(false);
+      };
+      s.onerror = () => resolve(false);
+      document.head.appendChild(s);
+    });
+  }
+  let sb;
+  if (window.supabase && window.supabase.createClient) {
+    sb = makeSbClient();
+  } else {
+    net.sdkMissing = true; net.up = false;
+    sb = makeOfflineStub();
+    netSchedProbe(NET_PROBE_MS);
+  }
+  if (!net.up && !net.sdkMissing) netSchedProbe(1500);   // booted with navigator.onLine === false: check soon
+
+  // Keys for the on-device copy of the signed-in player (see "Offline mode" below).
+  const OFF_PROFILE_KEY = 'deepDelveProfile';      // username, solved records, flair
+  const OFF_IP_KEY = 'deepDelveInProgress';        // maze in progress (+ time it was saved)
+  const OFF_BOX_KEY = 'deepDelveOutbox';           // what still has to reach the server
+  const OFF_META_KEY = 'deepDelveSyncMeta';        // sync bookkeeping for tokens / stash / streak / settings
+  const OFF_DEVICE_KEY = 'deepDelveDevice';        // random id of this install (survives sign-out; holds no personal data)
+  const off = {
+    profile: null, box: null, gm: null, pf: { fat: 0 },
+    uid: null, localRestore: false, servicesPending: false, started: false,
+    syncing: false, again: false, runP: null, syncTimer: null, retryTimer: null, failN: 0,
+    authLost: false, wasOffline: !net.up, recovering: false, syncedUntil: 0, chipUntil: 0,
+    pullRecords: false, pullGs: false, ipDirect: false, saveFailed: false
+  };
+  let netToastTimer = null;
+  function netToast(msg) {
+    let el = document.getElementById('netToast');
+    if (!el) {
+      el = document.createElement('div');
+      el.id = 'netToast';
+      el.className = 'streak-toast';
+      document.body.appendChild(el);
+    }
+    el.textContent = msg;
+    void el.offsetWidth;
+    el.classList.add('show');
+    clearTimeout(netToastTimer);
+    netToastTimer = setTimeout(() => el.classList.remove('show'), 4200);
+  }
+  // Gate for features that genuinely need the server (friends, races, leaderboard, ...).
+  function offNeedOnline(message) {
+    if (netIsOnline()) return true;
+    netToast(message);
+    return false;
+  }
   // Usernames are stored lowercased as the unique key. Supabase Auth needs an
   // email-shaped identifier, so we map "username" -> "username@deepdelve.local"
   // under the hood — players never see or type an email.
@@ -5713,7 +5882,7 @@
         record.best = { moves: state.moves, time: state.seconds };
       }
       winningRecords.push(record);
-      try { await saveSolvedRecords(winningUser, winningRecords); } catch(e) {}
+      try { await saveSolvedRecords(winningUser, winningRecords, record); } catch(e) {}
       if (winningSizeKey === 'daily') {
         try { await submitDailyScore(winningUser, record); } catch (e) {}
       }
@@ -8000,10 +8169,7 @@
   }
 
   async function saveInProgressMaze(username, payload) {
-    await sb
-      .from('accounts')
-      .update({ in_progress_maze: payload })
-      .eq('username', username.toLowerCase());
+    offSetInProgress(payload);      // saved on the device now, sent to the account by the sync engine
   }
 
   async function loadInProgressMaze(username) {
@@ -8017,10 +8183,7 @@
   }
 
   async function clearInProgressMaze(username) {
-    await sb
-      .from('accounts')
-      .update({ in_progress_maze: null })
-      .eq('username', username.toLowerCase());
+    offSetInProgress(null);
   }
 
   // Moves happen in quick bursts (arrow-key holds, fast taps), so autosave
@@ -8630,6 +8793,7 @@
 
   async function syncConnectedEmailStatus() {
     if (!accEmailStatus || !state.currentUser) return;
+    if (!netIsOnline()) { accEmailStatus.textContent = "Offline — check this when you're back online."; return; }
     accEmailStatus.textContent = 'Checking…';
     let authEmail = null;
     try {
@@ -8700,7 +8864,8 @@
   }
 
   async function signOutOnline() {
-    try { await sb.auth.signOut(); } catch (e) { /* best effort */ }
+    try { await Promise.race([sb.auth.signOut(), new Promise(r => setTimeout(r, 5000))]); } catch (e) { /* best effort */ }
+    offPurgeAuthStorage();   // offline, signOut() can't reach the server and would leave the session behind
   }
 
   async function loadSolvedRecords(username) {
@@ -8708,11 +8873,11 @@
     return data ? (data.solved_records || []) : [];
   }
 
-  async function saveSolvedRecords(username, records) {
-    await sb
-      .from('accounts')
-      .update({ solved_records: records })
-      .eq('username', username.toLowerCase());
+  // Local-first: the record is stored on this device immediately and queued; the
+  // sync engine merges it into the account (union by record identity) whenever
+  // there is a connection. `changed` is the record that was added or improved.
+  async function saveSolvedRecords(username, records, changed) {
+    offQueueRecords(username, records, changed);
   }
 
   // ---------- Battle history (past multiplayer races) ----------
@@ -8786,6 +8951,10 @@
       body.innerHTML = '<p class="lb-empty">Sign in to start tracking your race results against friends.</p>';
       return;
     }
+    if (!netIsOnline()) {
+      body.innerHTML = '<p class="lb-empty">Race history needs an internet connection.</p>';
+      return;
+    }
     body.innerHTML = '<p class="lb-empty">Loading…</p>';
     let records = [];
     try { records = await loadBattleHistory(state.currentUser); } catch (e) { /* best effort */ }
@@ -8819,10 +8988,7 @@
   }
 
   async function saveEquippedFlair(username, badgeId) {
-    await sb
-      .from('accounts')
-      .update({ equipped_flair: badgeId })
-      .eq('username', username.toLowerCase());
+    offSetFlair(username, badgeId);
   }
 
   // ---------- Friends ----------
@@ -8866,6 +9032,7 @@
   }
 
   async function sendFriendRequest(targetRaw) {
+    if (!netIsOnline()) return { ok: false, msg: 'Friends need an internet connection.' };
     const me = state.currentUser.toLowerCase();
     const target = (targetRaw || '').trim().toLowerCase();
     if (!target) return { ok: false, msg: 'Enter a username first.' };
@@ -8896,6 +9063,7 @@
   }
 
   async function acceptFriendRequest(row) {
+    if (!offNeedOnline('Friends need an internet connection.')) return false;
     const { error } = await sb.from('friendships').update({ status: 'accepted' }).eq('id', row.id);
     if (!error) {
       sendInboxMessage(row.username, 'friend-accept', { from: state.currentUser });
@@ -8905,6 +9073,7 @@
   }
 
   async function removeFriendship(row) {
+    if (!offNeedOnline('Friends need an internet connection.')) return false;
     const { error } = await sb.from('friendships').delete().eq('id', row.id);
     if (!error) await loadFriendsData();
     return !error;
@@ -9127,6 +9296,7 @@
   // room is actually open, pings the friend's inbox with the code instead
   // of making the host copy/paste a link themselves.
   async function hostRaceAndInviteFriend(friendUsername) {
+    if (!offNeedOnline('Racing needs an internet connection.')) return;
     showScreen('multiplayer');
     if (state.race.active) {
       raceSetupNote.textContent = `Leave your current race first to invite ${friendUsername}.`;
@@ -9197,31 +9367,10 @@
   // Lives in its own public table (not the private `accounts` row) since a
   // leaderboard needs to read every player's score, not just your own. Only
   // a player's best run of the day is kept — later worse runs don't overwrite it.
+  // Queued with the date it was earned on and submitted by the sync engine (same
+  // best-of-day rule as before), so a solve made offline still reaches the board.
   async function submitDailyScore(username, record) {
-    const { data: { user } } = await sb.auth.getUser();
-    if (!user) return;
-    const date = todayDateKey();
-    try {
-      const { data: existing } = await sb
-        .from('daily_scores')
-        .select('time_seconds, moves')
-        .eq('user_id', user.id)
-        .eq('date', date)
-        .maybeSingle();
-      if (existing) {
-        const better = record.time < existing.time_seconds ||
-          (record.time === existing.time_seconds && record.moves < existing.moves);
-        if (!better) return;
-      }
-      await sb.from('daily_scores').upsert({
-        user_id: user.id,
-        username: username.toLowerCase(),
-        date,
-        time_seconds: record.time,
-        moves: record.moves,
-        clean: record.clean
-      }, { onConflict: 'user_id,date' });
-    } catch (e) { /* best effort — a failed leaderboard write shouldn't block the win screen */ }
+    offQueueDaily(username, record);
   }
 
   async function fetchDailyLeaderboard(limit, dateKey) {
@@ -9367,8 +9516,12 @@
     const dateLabel = document.getElementById('lbDateLabel');
     const championBanner = document.getElementById('lbChampionBanner');
     dateLabel.textContent = new Date().toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' });
-    body.innerHTML = '<p class="lb-empty">Loading…</p>';
     if (championBanner) championBanner.style.display = 'none';
+    if (!netIsOnline()) {
+      body.innerHTML = '<p class="lb-empty">The leaderboard needs an internet connection. Scores you earn offline are submitted automatically when you\'re back online.</p>';
+      return;
+    }
+    body.innerHTML = '<p class="lb-empty">Loading…</p>';
 
     const TOP_N = 10;
     const rows = await fetchDailyLeaderboard(TOP_N);
@@ -9432,23 +9585,51 @@
   // On page load, restore an existing online session (if any) so returning
   // players don't have to sign in again on the same device/browser.
   async function restoreSessionOnLoad() {
-    try {
-      const { data: { session } } = await sb.auth.getSession();
-      if (!session || !session.user) return;
-      const { data } = await sb
-        .from('accounts')
-        .select('username, solved_records, equipped_flair, in_progress_maze')
-        .eq('id', session.user.id)
-        .maybeSingle();
-      if (!data) return;
-      state.currentUser = data.username;
-      state.solvedRecords = data.solved_records || [];
-      state.equippedFlair = data.equipped_flair || null;
-      state.inProgressMaze = data.in_progress_maze || null;
-      connectInbox(state.currentUser);
-      loadFriendsData().then(updateFriendReqPill);
-    } catch (e) {
-      // no session, or offline — player can just sign in manually
+    const local = offProfile();
+    let restored = false;
+    let netFailed = !netIsOnline();
+    if (!netFailed) {
+      try {
+        const got = await offTimeout(sb.auth.getSession(), 6000);
+        const session = got && got.data && got.data.session;
+        if (session && session.user) {
+          const res = await offTimeout(sb
+            .from('accounts')
+            .select('username, solved_records, equipped_flair, in_progress_maze')
+            .eq('id', session.user.id)
+            .maybeSingle(), 9000);
+          const data = res && res.data;
+          if (data) {
+            state.currentUser = data.username;
+            state.solvedRecords = data.solved_records || [];
+            state.equippedFlair = data.equipped_flair || null;
+            state.inProgressMaze = data.in_progress_maze || null;
+            restored = true;
+            await offOnSignedIn(data.username, session.user.id);
+            connectInbox(state.currentUser);
+            loadFriendsData().then(updateFriendReqPill);
+          } else if (!res || (res.error && offIsNetError(res.error))) {
+            netFailed = true;
+          }
+        } else if (!got || (got.error && offIsNetError(got.error))) {
+          netFailed = true;
+        }
+      } catch (e) {
+        netFailed = true;
+      }
+      if (netFailed) netMarkFail();
+    }
+    if (!restored && netFailed && local && offRestoreLocal()) return;     // offline start from the on-device copy
+    if (!restored && !local && netFailed) {
+      try {
+        accountNote.textContent = "You're offline. Signing in needs an internet connection — once you've signed in on this device you can keep playing offline.";
+        accountNote.className = 'field-note error';
+      } catch (e) { /* UI not ready */ }
+    } else if (!restored && local && offPendingCount() > 0) {
+      try {
+        accountNote.textContent = `Sign in as ${local.user} to sync the progress saved on this device.`;
+        accountNote.className = 'field-note error';
+      } catch (e) { /* UI not ready */ }
     }
   }
 
@@ -9667,8 +9848,12 @@
     if (isBetter) {
       record.best = { moves: live.moves, time: live.seconds };
       if (state.currentUser && recordIdx != null) {
-        state.solvedRecords[recordIdx] = record;
-        try { await saveSolvedRecords(state.currentUser, state.solvedRecords); } catch(e) {}
+        // `record` is the live object from the list; only re-seat it if the list was re-sorted by a sync.
+        if (state.solvedRecords.indexOf(record) === -1) {
+          const ri = state.solvedRecords.findIndex(x => recKey(x) === recKey(record));
+          if (ri >= 0) state.solvedRecords[ri] = record;
+        }
+        try { await saveSolvedRecords(state.currentUser, state.solvedRecords, record); } catch(e) {}
       }
       replayLiveNote.textContent = `New best on this maze! ${live.moves} moves · ${formatTime(live.seconds)}.`;
       replayLiveNote.className = 'field-note success';
@@ -9846,6 +10031,11 @@
       accountNote.className = 'field-note error';
       return;
     }
+    if (!netIsOnline()) {
+      accountNote.textContent = "You're offline. Creating an account needs an internet connection.";
+      accountNote.className = 'field-note error';
+      return;
+    }
     accountNote.textContent = 'Creating your account...';
     accountNote.className = 'field-note';
     const result = await createAccount(username, password);
@@ -9860,6 +10050,7 @@
       state.solvedRecords = await loadSolvedRecords(username);
       state.equippedFlair = await loadEquippedFlair(username);
       state.inProgressMaze = await loadInProgressMaze(username);
+      await offOnSignedIn(username);
       await cloudStartSafe(true);
       connectInbox(state.currentUser);
       loadFriendsData().then(updateFriendReqPill);
@@ -9888,6 +10079,20 @@
       accountNote.className = 'field-note error';
       return;
     }
+    if (!netIsOnline()) {
+      accountNote.textContent = "You're offline. Signing in needs an internet connection — once you've signed in on this device you can keep playing offline.";
+      accountNote.className = 'field-note error';
+      return;
+    }
+    if (offPendingForOtherUser(username)) {
+      showConfirm({
+        title: 'Discard unsynced progress?',
+        body: `This device still holds progress for "${offBox().user}" that never reached their account. Signing in as someone else will delete it. Sign in as "${offBox().user}" instead to keep it.`,
+        okLabel: 'Discard & sign in',
+        onConfirm: () => { offClearLocal(); document.getElementById('btnSignIn').click(); }
+      });
+      return;
+    }
     accountNote.textContent = 'Signing in...';
     accountNote.className = 'field-note';
     const result = await signIn(username, password);
@@ -9898,6 +10103,7 @@
       state.solvedRecords = await loadSolvedRecords(username);
       state.equippedFlair = await loadEquippedFlair(username);
       state.inProgressMaze = await loadInProgressMaze(username);
+      await offOnSignedIn(username);
       await cloudStartSafe(false);
       connectInbox(state.currentUser);
       loadFriendsData().then(updateFriendReqPill);
@@ -9917,11 +10123,33 @@
     }
   });
 
+  let signOutForced = false;
   document.getElementById('btnSignOut').addEventListener('click', async () => {
-    await cloudFlush();     // make sure the last changes reach the account first
+    if (state.currentUser && !signOutForced) {
+      // Get anything still waiting onto the account before this device forgets it.
+      if (offPendingCount() > 0 && netIsOnline()) {
+        try { await Promise.race([offSyncNow(), new Promise(r => setTimeout(r, 6000))]); } catch (e) { /* handled below */ }
+      }
+      const n = offPendingCount();
+      if (n > 0) {
+        showConfirm({
+          title: 'Sign out and lose unsynced progress?',
+          body: netIsOnline()
+            ? `${n} change${n === 1 ? '' : 's'} on this device haven't reached your account yet. Signing out now deletes ${n === 1 ? 'it' : 'them'} for good. Cancel and try again in a moment to keep ${n === 1 ? 'it' : 'them'}.`
+            : `You're offline, and ${n} change${n === 1 ? '' : 's'} on this device haven't synced to your account yet. Signing out now deletes ${n === 1 ? 'it' : 'them'} for good. Wait until you're back online to keep ${n === 1 ? 'it' : 'them'}.`,
+          okLabel: 'Sign out anyway',
+          onConfirm: () => { signOutForced = true; document.getElementById('btnSignOut').click(); }
+        });
+        return;
+      }
+    }
+    signOutForced = false;
+    showScreen('signin');
+    await Promise.race([cloudFlush(), new Promise(r => setTimeout(r, 4000))]);     // make sure the last changes reach the account first
     await signOutOnline();
     cloudStop();
     cloudClearLocal();
+    offClearLocal();
     // Reload so tokens, stash and streak reset cleanly for whoever signs in next.
     setTimeout(() => location.reload(), 120);
     disconnectInbox();
@@ -9953,6 +10181,11 @@
       accEmailNote.className = 'field-note error';
       return;
     }
+    if (!netIsOnline()) {
+      accEmailNote.textContent = "You're offline. Connecting an email needs an internet connection.";
+      accEmailNote.className = 'field-note error';
+      return;
+    }
     btnConnectEmail.disabled = true;
     accEmailNote.textContent = 'Connecting…';
     accEmailNote.className = 'field-note';
@@ -9975,6 +10208,11 @@
     const email = forgotEmailInput.value.trim();
     if (!email) {
       forgotPasswordNote.textContent = 'Enter an email address first.';
+      forgotPasswordNote.className = 'field-note error';
+      return;
+    }
+    if (!netIsOnline()) {
+      forgotPasswordNote.textContent = "You're offline. Resetting a password needs an internet connection.";
       forgotPasswordNote.className = 'field-note error';
       return;
     }
@@ -10024,6 +10262,7 @@
             state.solvedRecords = data.solved_records || [];
             state.equippedFlair = data.equipped_flair || null;
             state.inProgressMaze = data.in_progress_maze || null;
+            await offOnSignedIn(data.username, session.user.id);
             await cloudStartSafe(false);
             connectInbox(state.currentUser);
             loadFriendsData().then(updateFriendReqPill);
@@ -10713,16 +10952,16 @@
       leaveRaceInternal();
       showRaceSetupUI();
       showScreen('setup');
-    } else {
+    } else if (offNeedOnline('Racing needs an internet connection.')) {
       showScreen('multiplayer');
     }
   });
   document.getElementById('btnModeToAccount').addEventListener('click', () => showScreen('signin'));
   document.getElementById('btnAccountBackToMode').addEventListener('click', () => showScreen('mode'));
   document.getElementById('btnModeSingle').addEventListener('click', () => showScreen('setup'));
-  document.getElementById('btnModeMulti').addEventListener('click', () => showScreen('multiplayer'));
+  document.getElementById('btnModeMulti').addEventListener('click', () => { if (offNeedOnline('Racing needs an internet connection.')) showScreen('multiplayer'); });
   document.getElementById('btnMultiBack').addEventListener('click', () => showScreen('mode'));
-  document.getElementById('btnGoFriends').addEventListener('click', () => showScreen('friends'));
+  document.getElementById('btnGoFriends').addEventListener('click', () => { if (offNeedOnline('Friends need an internet connection.')) showScreen('friends'); });
   document.getElementById('btnFriendsBack').addEventListener('click', () => showScreen('mode'));
   document.getElementById('btnGoShopMode').addEventListener('click', () => showScreen('shop'));
   document.getElementById('btnGoShopGame').addEventListener('click', () => showScreen('shop'));
@@ -10742,10 +10981,6 @@
       }
     });
   });
-  // Sign-out already resets account state elsewhere — this just brings the
-  // player back to the sign-in screen afterward so they can sign into a
-  // different account.
-  document.getElementById('btnSignOut').addEventListener('click', () => showScreen('signin'));
 
   // ---------- UI wiring: hamburger header menus (every screen) ----------
   // Every screen's header buttons live inside one of these dropdowns now,
@@ -11611,6 +11846,7 @@
 
   async function joinVoiceChat() {
     if (voiceChat.active || !state.race.active) return;
+    if (!offNeedOnline('Voice chat needs an internet connection.')) return;
     voiceNote.textContent = 'Requesting microphone…';
     voiceNote.className = 'field-note';
     try {
@@ -12287,6 +12523,7 @@
 
   async function hostRace() {
     if (state.race.active) return;
+    if (!offNeedOnline('Racing needs an internet connection.')) return;
     const dims = raceDimsFromUI();
     const code = generateRaceCode();
     const seed = stringToSeed('deep-delve-race|' + code);
@@ -12303,6 +12540,7 @@
 
   async function joinRace(codeRaw) {
     if (state.race.active) return;
+    if (!offNeedOnline('Racing needs an internet connection.')) return;
     const code = (codeRaw || '').trim().toUpperCase();
     if (!code) {
       raceSetupNote.textContent = 'Enter a race code first.';
@@ -12439,44 +12677,72 @@
   const CLOUD_SYNC_KEYS = new Set([
     TOKENS_STORAGE_KEY, STASH_PEEK_STORAGE_KEY, STASH_UNWIND_STORAGE_KEY, STREAK_STORAGE_KEY
   ].concat(Object.values(CLOUD_SETTING_KEYS)));
+  const CLOUD_KEY_TO_SETTING = {};
+  Object.keys(CLOUD_SETTING_KEYS).forEach(n => { CLOUD_KEY_TO_SETTING[CLOUD_SETTING_KEYS[n]] = n; });
 
-  const cloud = { rev: 0, known: false, dirty: false, busy: false, off: false, applying: false, fresh: false, warned: false, timer: null, poller: null };
+  const cloud = { rev: 0, known: false, dirty: false, busy: false, off: false, applying: false, fresh: false, warned: false, timer: null, poller: null, ops: [], flairAt: 0, failed: false };
 
   // Watch writes to the synced keys (tokens, stash, streak, settings) so every
   // existing save path syncs without each one needing its own hook.
   (function patchStorage() {
     try {
       const orig = Storage.prototype.setItem;
-      Storage.prototype.setItem = function (k) {
+      Storage.prototype.setItem = function (k, v) {
+        let prev = null, watched = false;
+        try {
+          watched = (this === window.localStorage && !cloud.applying && CLOUD_SYNC_KEYS.has(k));
+          if (watched) prev = this.getItem(k);
+        } catch (e) { /* storage unavailable */ }
         const r = orig.apply(this, arguments);
-        try { if (this === window.localStorage && !cloud.applying && CLOUD_SYNC_KEYS.has(k)) cloudMarkDirty(); } catch (e) { /* never block a save */ }
+        try { if (watched) cloudNoteChange(k, prev, String(v)); } catch (e) { /* never block a save */ }
         return r;
       };
     } catch (e) { /* storage patching unavailable — periodic push still covers it */ }
   })();
 
+  // A setting the player really changed (value differs) while signed in gets a
+  // timestamp, so two devices can tell whose change is newer.
+  function cloudNoteChange(k, prev, next) {
+    const name = CLOUD_KEY_TO_SETTING[k];
+    if (name && prev !== next && state.currentUser) {
+      const gm = off.gm || offGmInit(state.currentUser.toLowerCase());
+      gm.sat[name] = Date.now();
+      offGmSave();
+    }
+    cloudMarkDirty();
+  }
+
   function cloudMarkDirty() {
     if (!state.currentUser || cloud.off) return;
     cloud.dirty = true;
+    const box = offBox();
+    if (!box.gs) { box.user = state.currentUser.toLowerCase(); box.gs = true; offSaveBox(); }
     clearTimeout(cloud.timer);
     cloud.timer = setTimeout(cloudPush, 600);
   }
 
+  function cloudLocalSettings() {
+    const out = {};
+    Object.keys(CLOUD_SETTING_KEYS).forEach(name => {
+      let v = null;
+      try { v = localStorage.getItem(CLOUD_SETTING_KEYS[name]); } catch (e) { /* storage unavailable */ }
+      if (v !== null) out[name] = v;
+    });
+    return out;
+  }
+
   function cloudSnapshot() {
-    const snap = {
+    const gm = off.gm;
+    return {
       v: 1,
       tokens: state.tokens,
       stashPeek: state.stashPeek,
       stashUnwind: state.stashUnwind,
       streak: Object.assign({}, streakState),
-      settings: {}
+      settings: cloudLocalSettings(),
+      sat: Object.assign({}, gm ? gm.sat : {}),                 // when each setting was last changed
+      flairAt: Math.max(off.pf.fat || 0, cloud.flairAt || 0)    // when the equipped flair was last changed
     };
-    Object.keys(CLOUD_SETTING_KEYS).forEach(name => {
-      let v = null;
-      try { v = localStorage.getItem(CLOUD_SETTING_KEYS[name]); } catch (e) { /* storage unavailable */ }
-      if (v !== null) snap.settings[name] = v;
-    });
-    return snap;
   }
 
   function cloudSameStreak(a, b) {
@@ -12499,6 +12765,35 @@
   }
 
   const cloudInt = (v, fallback) => { const n = parseInt(v, 10); return isNaN(n) ? fallback : Math.max(0, n); };
+
+  // Tokens and stash are balances that this device may have spent from while
+  // offline. Rather than "last writer wins" (which would hand spent tokens
+  // back) or "highest wins" (same problem), keep what the server holds and add
+  // this device's own change since the last time the two agreed.
+  function cloudMergeCounter(remoteVal, localVal, baseVal) {
+    if (baseVal === null || baseVal === undefined) return Math.max(0, remoteVal);
+    return Math.max(0, remoteVal + (localVal - baseVal));
+  }
+
+  // Per setting: whichever side changed it most recently wins. A setting the
+  // server has never seen is simply added. Returns the final values and whether
+  // anything local still has to be pushed.
+  function cloudMergeSettings(remote, remoteAt, local, localAt) {
+    const out = {}; let needPush = false; const adopt = {};
+    Object.keys(CLOUD_SETTING_KEYS).forEach(n => {
+      const rv = remote[n], lv = local[n];
+      const rat = cloudInt(remoteAt[n], 0), lat = cloudInt(localAt[n], 0);
+      if (rv === undefined) {
+        if (lv !== undefined) { out[n] = lv; needPush = true; }
+      } else if (lv !== undefined && lv !== rv && lat > rat) {
+        out[n] = lv; needPush = true;
+      } else {
+        out[n] = rv;
+        if (rat > lat) adopt[n] = rat;
+      }
+    });
+    return { values: out, needPush, adopt };
+  }
 
   // Writes a snapshot into the live game + local copy without echoing it back.
   function cloudApply(snap, streakOverride) {
@@ -12540,6 +12835,7 @@
   }
 
   function cloudFail(e) {
+    cloud.failed = true;
     const msg = String((e && (e.message || e.code)) || e || '');
     if (/game_state|42703|PGRST204|schema cache/i.test(msg)) {
       cloud.off = true;
@@ -12548,19 +12844,31 @@
         streakToast("Cloud sync isn't set up yet — add the game_state column in Supabase (see the SQL in the code).");
       }
     }
-    // Anything else (offline, timeout) just leaves the change queued; the 30s
-    // poller retries.
+    // Anything else (offline, timeout) just leaves the change queued; it is
+    // retried when the connection returns and by the 30s poller.
   }
 
   async function cloudPush() {
     if (!state.currentUser || cloud.off || cloud.busy) return;
+    if (!netIsOnline()) { cloud.dirty = true; return; }      // stays queued (see the outbox)
     cloud.busy = true;
     cloud.dirty = false;
+    cloud.failed = false;
     let failed = false;
+    const gm = off.gm || offGmInit(state.currentUser.toLowerCase());
     try {
       const snap = cloudSnapshot();
       snap.rev = cloud.rev + 1;
       snap.updated = new Date().toISOString();
+      // Every push carries a unique id and the ids of recent pushes. If this one
+      // lands but the reply is lost, the retry recognises its own id on the
+      // server instead of counting the same change twice.
+      const opId = offNewId();
+      snap.by = gm.dev;
+      snap.op = opId;
+      snap.ops = (cloud.ops || []).concat(opId).slice(-20);
+      gm.inf = (Array.isArray(gm.inf) ? gm.inf : []).concat({ id: opId, t: snap.tokens, p: snap.stashPeek, w: snap.stashUnwind }).slice(-10);
+      offGmSave();
       let q = sb.from('accounts').update({ game_state: snap }).eq('username', state.currentUser.toLowerCase());
       q = cloud.rev === 0 ? q.is('game_state', null) : q.eq('game_state->>rev', String(cloud.rev));
       const { data, error } = await q.select('username');
@@ -12568,6 +12876,11 @@
       if (data && data.length) {
         cloud.rev = snap.rev;
         cloud.known = true;
+        cloud.ops = snap.ops;
+        gm.base = { t: snap.tokens, p: snap.stashPeek, w: snap.stashUnwind };
+        gm.inf = []; gm.rev = cloud.rev; gm.ops = cloud.ops;
+        offGmSave();
+        if (!cloud.dirty) { const box = offBox(); if (box.gs) { box.gs = false; offSaveBox(); } }
       } else {
         // Another device wrote first — pull its version, merge, push again.
         cloud.busy = false;
@@ -12587,9 +12900,12 @@
 
   async function cloudPull() {
     if (!state.currentUser || cloud.off || cloud.busy) return;
+    if (!netIsOnline()) return;
     try {
       const { data, error } = await sb.from('accounts').select('game_state').eq('username', state.currentUser.toLowerCase()).maybeSingle();
       if (error) throw error;
+      const gm = off.gm || offGmInit(state.currentUser.toLowerCase());
+      const box = offBox();
       const remote = data && data.game_state;
       if (!remote || typeof remote !== 'object') {
         // Nothing on the account yet: seed it from this device (or from clean
@@ -12606,9 +12922,26 @@
         return;
       }
       const rRev = cloudInt(remote.rev, 1);
-      if (cloud.known && !cloud.dirty && rRev === cloud.rev) return;     // already up to date
+      const ops = Array.isArray(remote.ops) ? remote.ops : [];
+      // A push of ours that landed without us hearing back: the server already
+      // holds those numbers, so they become the new baseline.
+      // (Several pushes can be unconfirmed at once, so look for the newest one that landed.)
+      if (Array.isArray(gm.inf) && gm.inf.length) {
+        for (let k = gm.inf.length - 1; k >= 0; k--) {
+          if (ops.indexOf(gm.inf[k].id) !== -1) { gm.base = { t: gm.inf[k].t, p: gm.inf[k].p, w: gm.inf[k].w }; break; }
+        }
+        gm.inf = [];
+      }
+      if (cloud.known && !cloud.dirty && rRev === cloud.rev) { offGmSave(); return; }     // already up to date
+
+      const base = gm.base;
+      const rTokens = cloudInt(remote.tokens, state.tokens), rPeek = cloudInt(remote.stashPeek, state.stashPeek), rWind = cloudInt(remote.stashUnwind, state.stashUnwind);
+      const mTokens = cloudMergeCounter(rTokens, state.tokens, base ? base.t : null);
+      const mPeek = cloudMergeCounter(rPeek, state.stashPeek, base ? base.p : null);
+      const mWind = cloudMergeCounter(rWind, state.stashUnwind, base ? base.w : null);
+      let needPush = mTokens !== rTokens || mPeek !== rPeek || mWind !== rWind;
+
       let streak = remote.streak && typeof remote.streak === 'object' ? Object.assign({}, remote.streak) : null;
-      let needPush = false;
       if (!cloud.known || cloud.dirty) {
         // First pull on this device, or this device has unsent changes: merge
         // the streaks (settling both to today first so a lapsed streak can't
@@ -12618,14 +12951,26 @@
         streakSettle(local, today);
         if (streak) streakSettle(streak, today);
         const merged = streak ? cloudMergeStreaks(local, streak) : local;
-        needPush = !cloudSameStreak(merged, remote.streak);
+        if (!cloudSameStreak(merged, remote.streak)) needPush = true;
         streak = merged;
       }
+
+      const sm = cloudMergeSettings(remote.settings && typeof remote.settings === 'object' ? remote.settings : {},
+        remote.sat && typeof remote.sat === 'object' ? remote.sat : {}, cloudLocalSettings(), gm.sat);
+      if (sm.needPush) needPush = true;
+      Object.keys(sm.adopt).forEach(n => { gm.sat[n] = sm.adopt[n]; });
+
       cloud.rev = rRev;
+      cloud.ops = ops.slice(-20);
+      cloud.flairAt = cloudInt(remote.flairAt, 0);
       cloud.known = true;
       cloud.dirty = false;
-      cloudApply(remote, streak);
+      gm.base = { t: rTokens, p: rPeek, w: rWind };       // what the server holds right now
+      gm.rev = rRev; gm.ops = cloud.ops;
+      cloudApply(Object.assign({}, remote, { tokens: mTokens, stashPeek: mPeek, stashUnwind: mWind, settings: sm.values }), streak);
+      offGmSave();
       if (needPush) cloudMarkDirty();
+      else if (box.gs) { box.gs = false; offSaveBox(); }
     } catch (e) {
       cloudFail(e);
     }
@@ -12636,25 +12981,41 @@
     if (cloud.dirty && state.currentUser) await cloudPush();
   }
 
+  function cloudEnsurePoller() {
+    if (cloud.poller) return;
+    cloud.poller = setInterval(() => {
+      if (!state.currentUser || !netIsOnline()) return;
+      if (cloud.dirty) cloudPush(); else cloudPull();
+    }, 30000);
+  }
+
   // Called right after a sign-in / account creation / restored session.
   async function cloudStart(fresh) {
-    cloud.rev = 0; cloud.known = false; cloud.dirty = false; cloud.off = false; cloud.fresh = !!fresh;
+    const gm = off.gm;
+    cloud.rev = 0; cloud.known = false; cloud.off = false; cloud.fresh = !!fresh;
+    cloud.ops = gm && gm.ops ? gm.ops.slice() : [];
+    cloud.dirty = !!offBox().gs;       // changes made while offline are still waiting
     await cloudPull();
     cloud.fresh = false;
-    if (!cloud.poller) {
-      cloud.poller = setInterval(() => {
-        if (!state.currentUser) return;
-        if (cloud.dirty) cloudPush(); else cloudPull();
-      }, 30000);
-    }
+    cloudEnsurePoller();
   }
   // Same, but never holds up the UI for more than a few seconds on a bad network.
   function cloudStartSafe(fresh) {
     return Promise.race([cloudStart(fresh), new Promise(r => setTimeout(r, 4000))]);
   }
+  // Restored from the on-device copy with no network: nothing to pull yet, just
+  // remember what is waiting and let the sync engine take over when we're online.
+  function cloudStartOffline() {
+    const gm = off.gm;
+    cloud.rev = gm ? cloudInt(gm.rev, 0) : 0;
+    cloud.ops = gm && gm.ops ? gm.ops.slice() : [];
+    cloud.known = false; cloud.off = false; cloud.fresh = false;
+    cloud.dirty = !!offBox().gs;
+    cloudEnsurePoller();
+  }
   function cloudStop() {
     clearTimeout(cloud.timer);
-    cloud.rev = 0; cloud.known = false; cloud.dirty = false;
+    cloud.rev = 0; cloud.known = false; cloud.dirty = false; cloud.ops = []; cloud.flairAt = 0;
   }
   // On sign-out, drop this account's local copy so the next person to sign in
   // on this device can't inherit its tokens, stash or streak.
@@ -12670,11 +13031,513 @@
   window.addEventListener('focus', () => { if (state.currentUser && !cloud.dirty) cloudPull(); });
   window.addEventListener('pagehide', () => { if (cloud.dirty) cloudPush(); });
 
+  // ======================= Offline mode =======================
+  // Everything a signed-in player earns is written to this device first, then
+  // queued for the account. The queue ("outbox") records only *what* still has
+  // to go up; the data itself lives in the profile copy, so a retry always sends
+  // the current truth and never a stale snapshot.
+  //
+  //   solved records / badges / level + daily progress  -> merged by identity (union)
+  //   daily leaderboard score                           -> queued, best-of-day rule
+  //   maze in progress, equipped flair                  -> newest change wins (timestamps)
+  //   tokens, stash                                     -> server value + this device's own change
+  //   streak, freezes                                   -> furthest-ahead streak, best = max
+  //   settings                                          -> newest change per setting wins
+
+  function lsGet(key) {
+    try { const s = localStorage.getItem(key); return s ? JSON.parse(s) : null; } catch (e) { return null; }
+  }
+  function lsPut(key, val) {
+    try { localStorage.setItem(key, JSON.stringify(val)); return true; } catch (e) { return false; }
+  }
+  function lsDel(key) { try { localStorage.removeItem(key); } catch (e) { /* storage unavailable */ } }
+
+  function offDeviceId() {
+    let id = null;
+    try { id = localStorage.getItem(OFF_DEVICE_KEY); } catch (e) { /* storage unavailable */ }
+    if (!id) {
+      id = 'd' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+      try { localStorage.setItem(OFF_DEVICE_KEY, id); } catch (e) { /* storage unavailable */ }
+    }
+    return id;
+  }
+  function offNewId() { return offDeviceId() + '-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7); }
+
+  function offBox() {
+    if (!off.box) {
+      const b = lsGet(OFF_BOX_KEY);
+      off.box = (b && b.v === 1) ? b : { v: 1, user: null, rec: [], daily: [], flair: false, ip: false, gs: false };
+      if (!Array.isArray(off.box.rec)) off.box.rec = [];
+      if (!Array.isArray(off.box.daily)) off.box.daily = [];
+    }
+    return off.box;
+  }
+  function offSaveBox() { if (off.box) lsPut(OFF_BOX_KEY, off.box); offRenderChip(); }
+  function offPendingCount() {
+    const b = offBox();
+    return b.rec.length + b.daily.length + (b.flair ? 1 : 0) + (b.ip ? 1 : 0) + (b.gs ? 1 : 0);
+  }
+
+  function offGm() { if (!off.gm) off.gm = lsGet(OFF_META_KEY); return off.gm; }
+  function offGmInit(userKey) {
+    let gm = offGm();
+    if (!gm || gm.u !== userKey) gm = { v: 1, u: userKey, rev: 0, base: null, inf: [], ops: [], sat: {} };
+    if (!gm.sat || typeof gm.sat !== 'object') gm.sat = {};
+    gm.dev = offDeviceId();
+    off.gm = gm;
+    lsPut(OFF_META_KEY, gm);
+    return gm;
+  }
+  function offGmSave() { if (off.gm) lsPut(OFF_META_KEY, off.gm); }
+
+  function offProfile() { if (!off.profile) off.profile = lsGet(OFF_PROFILE_KEY); return off.profile; }
+  function slimRecord(r) {
+    if (!r || (!r.walls && !r.path)) return r;
+    const c = Object.assign({}, r); delete c.walls; delete c.path; return c;
+  }
+  // The on-device copy of the account (records + flair). If the browser's storage
+  // quota is hit, records that are already on the server drop their replay data
+  // from this copy; anything still waiting to sync is always kept whole.
+  function offSaveProfile(records) {
+    if (!state.currentUser) return;
+    const recs = records || state.solvedRecords || [];
+    const base = { v: 1, uid: off.uid || null, user: state.currentUser.toLowerCase(), at: Date.now(), flair: state.equippedFlair || null, fat: off.pf.fat || 0 };
+    let ok = lsPut(OFF_PROFILE_KEY, Object.assign({ rec: recs }, base));
+    if (!ok) {
+      const pend = new Set(offBox().rec);
+      ok = lsPut(OFF_PROFILE_KEY, Object.assign({ rec: recs.map(r => (pend.has(recKey(r)) ? r : slimRecord(r))) }, base));
+    }
+    off.saveFailed = !ok;
+    off.profile = ok ? Object.assign({ rec: recs }, base) : off.profile;
+  }
+  function offClearLocal() {
+    [OFF_PROFILE_KEY, OFF_IP_KEY, OFF_BOX_KEY, OFF_META_KEY].forEach(lsDel);
+    off.profile = null; off.box = null; off.gm = null; off.pf = { fat: 0 };
+    off.uid = null; off.localRestore = false; off.authLost = false;
+    off.pullRecords = false; off.pullGs = false; off.ipDirect = false; off.failN = 0;
+    clearTimeout(off.syncTimer); clearTimeout(off.retryTimer);
+    offRenderChip();
+  }
+  // Supabase keeps its session under sb-<project>-auth-token. Its own signOut()
+  // needs the network and leaves the session behind when it fails, so on sign-out
+  // the stored session is removed directly as well.
+  function offPurgeAuthStorage() {
+    try {
+      const doomed = [];
+      for (let i = 0; i < localStorage.length; i++) {
+        const k = localStorage.key(i);
+        if (k && /^sb-.*-auth-token(-code-verifier|-user)?$/.test(k)) doomed.push(k);
+      }
+      doomed.forEach(k => localStorage.removeItem(k));
+    } catch (e) { /* storage unavailable */ }
+  }
+
+  // ---- solved records ----
+  // A record's identity: when it was finished plus what was solved. Two devices
+  // can never produce the same key for different solves, and re-sending the same
+  // record is a no-op, which is what makes syncing safe to repeat.
+  function recKey(r) { return [r.date, r.cols, r.rows, r.sizeKey || '', r.level == null ? '' : r.level, r.moves, r.time].join('|'); }
+  function recBest(r) { return (r && r.best && typeof r.best.time === 'number') ? r.best : { moves: r.moves, time: r.time }; }
+  function recBetter(a, b) { return a.time < b.time || (a.time === b.time && a.moves < b.moves); }
+  // Union by identity, mutating `base` in place so references held elsewhere stay valid.
+  function mergeRecords(base, other) {
+    const index = new Map();
+    base.forEach(r => { if (r && typeof r === 'object') index.set(recKey(r), r); });
+    const addedKeys = []; let changed = false;
+    (other || []).forEach(o => {
+      if (!o || typeof o !== 'object') return;
+      const k = recKey(o);
+      const ex = index.get(k);
+      if (!ex) { base.push(o); index.set(k, o); addedKeys.push(k); return; }
+      if (recBetter(recBest(o), recBest(ex))) { ex.best = Object.assign({}, o.best || { moves: o.moves, time: o.time }); changed = true; }
+      if (!ex.walls && o.walls) { ex.walls = o.walls; changed = true; }
+      if (!ex.path && o.path) { ex.path = o.path; changed = true; }
+    });
+    if (addedKeys.length) base.sort((a, b) => (a.date || 0) - (b.date || 0));
+    return { addedKeys, changed };
+  }
+  // Does `merged` hold anything the server copy lacks (or a better personal best)?
+  function recsNeedWrite(merged, remote) {
+    const rm = new Map();
+    (remote || []).forEach(r => { if (r && typeof r === 'object') rm.set(recKey(r), r); });
+    return merged.some(r => {
+      const o = rm.get(recKey(r));
+      return !o || recBetter(recBest(r), recBest(o)) || (r.walls && !o.walls) || (r.path && !o.path);
+    });
+  }
+
+  // ---- local-first save points (called by the game's existing save functions) ----
+  function offQueueRecords(username, records, changed) {
+    const box = offBox();
+    box.user = username.toLowerCase();
+    const add = r => { const k = recKey(r); if (box.rec.indexOf(k) === -1) box.rec.push(k); };
+    if (changed) add(changed); else records.forEach(add);
+    offSaveProfile(records);
+    offSaveBox();
+    offSyncSoon(200);
+  }
+  function offQueueDaily(username, record) {
+    const box = offBox();
+    const u = username.toLowerCase();
+    box.user = u;
+    const entry = { date: todayDateKey(), time: record.time, moves: record.moves, clean: !!record.clean, user: u, n: 0 };
+    const ex = box.daily.find(d => d.date === entry.date && d.user === u);
+    if (ex) {
+      if (entry.time < ex.time || (entry.time === ex.time && entry.moves < ex.moves)) Object.assign(ex, entry);
+    } else box.daily.push(entry);
+    offSaveBox();
+    offSyncSoon(200);
+  }
+  function offSetInProgress(payload) {
+    if (!state.currentUser) return;
+    const at = Date.now();
+    const u = state.currentUser.toLowerCase();
+    const box = offBox();
+    box.user = u; box.ip = true;
+    lsPut(OFF_IP_KEY, { user: u, p: payload ? Object.assign({}, payload, { at }) : null, at });
+    offSaveBox();
+    offSyncSoon(payload ? 100 : 200);
+  }
+  function offSetFlair(username, badgeId) {
+    const box = offBox();
+    box.user = username.toLowerCase(); box.flair = true;
+    off.pf.fat = Date.now();
+    offSaveProfile();
+    offSaveBox();
+    offSyncSoon(200);
+  }
+
+  // ---- sign-in / restore ----
+  // After the account's data is loaded (sign-in, restored session): make sure the
+  // on-device copy belongs to this account, fold in anything that was still
+  // waiting from an earlier offline stretch, and sync.
+  async function offOnSignedIn(username, knownUid) {
+    const key = username.toLowerCase();
+    let uid = knownUid || null;
+    if (!uid) {
+      try {
+        const r = await sb.auth.getSession();
+        uid = r && r.data && r.data.session && r.data.session.user ? r.data.session.user.id : null;
+      } catch (e) { /* offline */ }
+    }
+    const prof = offProfile();
+    const same = !!(prof && prof.user === key && (!uid || !prof.uid || prof.uid === uid));
+    if (!same) offClearLocal();
+    off.uid = uid; off.localRestore = false; off.authLost = false; off.failN = 0;
+    const box = offBox();
+    off.pf = { fat: same && prof ? (prof.fat || 0) : 0 };
+    if (same && box.user === key && offPendingCount() > 0) {
+      const m = mergeRecords(state.solvedRecords, prof.rec || []);
+      m.addedKeys.forEach(k => { if (box.rec.indexOf(k) === -1) box.rec.push(k); });
+      if (box.ip) {
+        const ipl = lsGet(OFF_IP_KEY);
+        const rAt = state.inProgressMaze && state.inProgressMaze.at ? state.inProgressMaze.at : 0;
+        if (ipl && ipl.user === key && ipl.at >= rAt) state.inProgressMaze = ipl.p;
+        else { box.ip = false; if (state.inProgressMaze) lsPut(OFF_IP_KEY, { user: key, p: state.inProgressMaze, at: rAt }); }
+      }
+      if (box.flair) state.equippedFlair = prof.flair || null;
+    } else if (!same) {
+      lsDel(OFF_IP_KEY);
+    }
+    box.user = key;
+    offGmInit(key);
+    offSaveProfile();
+    offSaveBox();
+    off.ipDirect = false;
+    if (offPendingCount() > 0) offSyncSoon(300);
+  }
+  function offRestoreLocal() {
+    const p = offProfile();
+    if (!p || !p.user) return false;
+    state.currentUser = p.user;
+    state.solvedRecords = Array.isArray(p.rec) ? p.rec : [];
+    state.equippedFlair = p.flair || null;
+    const ip = lsGet(OFF_IP_KEY);
+    state.inProgressMaze = (ip && ip.user === p.user && ip.p) ? ip.p : null;
+    off.uid = p.uid || null;
+    off.pf = { fat: p.fat || 0 };
+    off.localRestore = true;
+    off.servicesPending = true;
+    offGmInit(p.user);
+    return true;
+  }
+  function offTimeout(promise, ms) {
+    return Promise.race([promise, new Promise(r => setTimeout(() => r(null), ms))]);
+  }
+  function offIsNetError(e) {
+    const m = String((e && (e.message || e.code || e.name)) || e || '');
+    return /fetch|network|timeout|timed out|abort|offline|retryable|load failed|ECONN|did not load/i.test(m) || (e && e.status === 0);
+  }
+  function offPendingForOtherUser(username) {
+    const box = offBox();
+    return !!(box.user && box.user !== username.toLowerCase() && offPendingCount() > 0);
+  }
+
+  // ---- sync engine ----
+  function offSyncSoon(ms) {
+    clearTimeout(off.syncTimer);
+    off.syncTimer = setTimeout(offSync, ms == null ? 400 : ms);
+  }
+  function offSyncNow() {
+    clearTimeout(off.syncTimer);
+    return off.syncing ? off.runP.then(() => offSync()) : offSync();
+  }
+  function offSync() {
+    if (off.syncing) { off.again = true; return off.runP || Promise.resolve(); }
+    if (!state.currentUser || !netIsOnline()) { offRenderChip(); return Promise.resolve(); }
+    off.syncing = true;
+    offRenderChip();
+    off.runP = offSyncRun().catch(offSyncFail).then(() => {
+      off.syncing = false;
+      offRenderChip();
+      if (off.again) { off.again = false; offSyncSoon(200); }
+    });
+    return off.runP;
+  }
+  function offSyncFail(e) {
+    if (offIsNetError(e)) { off.wasOffline = true; return; }      // the probe / 'online' event will bring us back
+    off.failN = (off.failN || 0) + 1;
+    try { console.warn('Deep Delve sync problem:', e); } catch (x) { /* no console */ }
+    const delays = [5000, 15000, 30000, 60000];
+    clearTimeout(off.retryTimer);
+    off.retryTimer = setTimeout(offSync, delays[Math.min(off.failN - 1, delays.length - 1)]);
+  }
+  function offAuthLost() {
+    off.authLost = true;
+    // Everything stays on the device; the player is asked to sign in again, and
+    // signing in as the same account merges it all (see offOnSignedIn).
+    const pending = offPendingCount();
+    const name = state.currentUser;
+    state.currentUser = null;
+    try {
+      accountNote.textContent = pending > 0
+        ? `Your session expired. Sign in as ${name} again to sync the ${pending} change${pending === 1 ? '' : 's'} saved on this device.`
+        : 'Your session expired — please sign in again.';
+      accountNote.className = 'field-note error';
+      renderAccountUI(); renderResumeMazeButton(); renderAchievements(); renderFlairs();
+    } catch (e) { /* UI not ready */ }
+    netToast('Your session expired. Sign in again to sync your progress.');
+    offRenderChip();
+  }
+  function offRefreshAccountUI() {
+    try { renderAccountSummary(); renderAchievements(); renderFlairs(); renderResumeMazeButton(); refreshThemeUnlocks(); buildThemeSelect(); } catch (e) { /* UI not ready */ }
+  }
+  async function submitDailyFor(uid, d) {
+    // Same rule as the original submit: only a player's best run of the day is kept.
+    const { data: existing, error: e1 } = await sb.from('daily_scores').select('time_seconds, moves').eq('user_id', uid).eq('date', d.date).maybeSingle();
+    if (e1) throw e1;
+    if (existing) {
+      const better = d.time < existing.time_seconds || (d.time === existing.time_seconds && d.moves < existing.moves);
+      if (!better) return;
+    }
+    const { error } = await sb.from('daily_scores').upsert({
+      user_id: uid, username: d.user, date: d.date, time_seconds: d.time, moves: d.moves, clean: d.clean
+    }, { onConflict: 'user_id,date' });
+    if (error) throw error;
+  }
+  async function offSyncRun() {
+    const box = offBox();
+    const sres = await sb.auth.getSession();
+    const session = sres && sres.data && sres.data.session;
+    if (!session || !session.user) {
+      if (sres && sres.error) throw sres.error;               // couldn't refresh the token (offline): try later
+      offAuthLost();
+      return;
+    }
+    off.authLost = false;
+    off.uid = session.user.id;
+    const uid = off.uid, uname = state.currentUser.toLowerCase();
+    if (box.user && box.user !== uname) return;                // never apply another account's queue
+    let uiDirty = false;
+
+    // 1. Solved records (history, badges, level + daily progress are all derived from these)
+    if (box.rec.length || off.pullRecords) {
+      const { data, error } = await sb.from('accounts').select('solved_records').eq('id', uid).maybeSingle();
+      if (error) throw error;
+      if (!data) throw new Error('account row not found');
+      const remote = Array.isArray(data.solved_records) ? data.solved_records : [];
+      const m = mergeRecords(state.solvedRecords, remote);
+      if (m.addedKeys.length || m.changed) uiDirty = true;
+      const sent = new Set(state.solvedRecords.map(recKey));
+      if (recsNeedWrite(state.solvedRecords, remote)) {
+        const { data: upd, error: e2 } = await sb.from('accounts').update({ solved_records: state.solvedRecords }).eq('id', uid).select('id');
+        if (e2) throw e2;
+        if (!upd || !upd.length) throw new Error('write blocked by account permissions');
+      }
+      box.rec = box.rec.filter(k => !sent.has(k));
+      off.pullRecords = false;
+      offSaveProfile();
+      offSaveBox();
+    }
+
+    // 2. Daily leaderboard scores earned offline
+    for (const d of box.daily.slice()) {
+      const drop = () => { box.daily = box.daily.filter(x => x !== d); offSaveBox(); };
+      if (d.user !== uname || d.date < dateKeyOffset(1)) { drop(); continue; }   // too old: that day's board is already final
+      try { await submitDailyFor(uid, d); drop(); }
+      catch (e) {
+        if (offIsNetError(e)) throw e;
+        d.n = (d.n || 0) + 1;
+        if (d.n >= 6) drop(); else { offSaveBox(); throw e; }
+      }
+    }
+
+    // 3. Maze in progress
+    if (box.ip) {
+      const ipl = lsGet(OFF_IP_KEY);
+      if (ipl && ipl.user === uname) {
+        let writeLocal = true;
+        if (!off.ipDirect) {
+          // First write since being offline (or since sign-in): don't clobber a
+          // maze another device saved more recently.
+          const { data, error } = await sb.from('accounts').select('in_progress_maze').eq('id', uid).maybeSingle();
+          if (error) throw error;
+          const rp = data && data.in_progress_maze;
+          const rAt = rp && rp.at ? rp.at : 0;
+          if (rp && rAt > ipl.at) {
+            writeLocal = false;
+            state.inProgressMaze = rp;
+            lsPut(OFF_IP_KEY, { user: uname, p: rp, at: rAt });
+            uiDirty = true;
+          }
+        }
+        if (writeLocal) {
+          const { data: upd, error } = await sb.from('accounts').update({ in_progress_maze: ipl.p }).eq('id', uid).select('id');
+          if (error) throw error;
+          if (!upd || !upd.length) throw new Error('write blocked by account permissions');
+        }
+        off.ipDirect = true;
+        const cur = lsGet(OFF_IP_KEY);
+        if (!cur || cur.at === ipl.at || !writeLocal) box.ip = false;
+      } else box.ip = false;
+      offSaveBox();
+    }
+
+    // 4. Equipped flair
+    if (box.flair) {
+      const { data, error } = await sb.from('accounts').select('equipped_flair, game_state').eq('id', uid).maybeSingle();
+      if (error) throw error;
+      const rAt = cloudInt(data && data.game_state && data.game_state.flairAt, 0);
+      if (data && rAt > (off.pf.fat || 0)) {
+        state.equippedFlair = data.equipped_flair || null;     // changed on another device more recently
+        off.pf.fat = rAt;
+        uiDirty = true;
+      } else {
+        const { data: upd, error: e2 } = await sb.from('accounts').update({ equipped_flair: state.equippedFlair || null }).eq('id', uid).select('id');
+        if (e2) throw e2;
+        if (!upd || !upd.length) throw new Error('write blocked by account permissions');
+        cloudMarkDirty();                                       // carries the flair timestamp to the server
+      }
+      box.flair = false;
+      offSaveProfile();
+      offSaveBox();
+    }
+
+    // 5. Tokens, stash, streak, settings (game_state, with its revision check)
+    if (!cloud.off) {
+      if (cloud.dirty || box.gs) {
+        cloud.dirty = true;
+        clearTimeout(cloud.timer);
+        cloud.failed = false;
+        await cloudPush();
+        if (cloud.failed) throw new Error('network: game state not saved yet');
+      } else if (off.pullGs) {
+        await cloudPull();
+      }
+      off.pullGs = false;
+    }
+
+    if (uiDirty) offRefreshAccountUI();
+    off.failN = 0;
+    clearTimeout(off.retryTimer);
+    if (off.recovering && offPendingCount() === 0) {
+      off.recovering = false;
+      off.syncedUntil = Date.now() + 2600;
+      setTimeout(offRenderChip, 2700);
+    }
+  }
+
+  // ---- online / offline reactions ----
+  function offOnNetChange(up) {
+    if (!up) {
+      off.wasOffline = true; off.ipDirect = false; off.chipUntil = Date.now() + 7000;
+      offRenderChip();
+      setTimeout(offRenderChip, 7100);
+      return;
+    }
+    if (off.wasOffline) { off.recovering = !!state.currentUser; off.pullRecords = true; off.pullGs = true; }
+    off.wasOffline = false;
+    if (state.currentUser && off.servicesPending) {
+      off.servicesPending = false;
+      try { connectInbox(state.currentUser); loadFriendsData().then(updateFriendReqPill); } catch (e) { /* best effort */ }
+    }
+    if (state.currentUser) cloudEnsurePoller();
+    offSyncSoon(150);
+    offRenderChip();
+  }
+  function offOnResume() {
+    if (document.hidden) return;
+    if (!netIsOnline()) { netSchedProbe(0); return; }
+    if (state.currentUser && (offPendingCount() > 0 || cloud.dirty)) offSyncSoon(300);
+  }
+  function offInit() {
+    if (off.started) return;
+    off.started = true;
+    offBox(); offProfile();
+    net.listeners.push(offOnNetChange);
+    document.addEventListener('visibilitychange', offOnResume);
+    window.addEventListener('focus', offOnResume);
+    window.addEventListener('pageshow', offOnResume);
+    offRenderChip();
+  }
+
+  // ---- offline indicator ----
+  let offChipEl = null;
+  function offChip() {
+    if (!offChipEl) {
+      offChipEl = document.createElement('div');
+      offChipEl.className = 'net-chip';
+      offChipEl.setAttribute('role', 'status');
+      offChipEl.setAttribute('aria-live', 'polite');
+      offChipEl.innerHTML = '<span class="dot"></span><span class="net-text"></span>';
+      offChipEl.addEventListener('click', () => { off.chipUntil = Date.now() + 7000; offRenderChip(); setTimeout(offRenderChip, 7100); });
+      document.body.appendChild(offChipEl);
+    }
+    return offChipEl;
+  }
+  function offRenderChip() {
+    if (typeof document === 'undefined' || !document.body) return;
+    const el = offChip();
+    const pending = state.currentUser ? offPendingCount() : 0;
+    const waiting = pending > 0 ? `${pending} change${pending === 1 ? '' : 's'} waiting` : '';
+    const expanded = Date.now() < off.chipUntil;
+    let mode = '', text = '';
+    if (!netIsOnline()) {
+      mode = 'offline';
+      if (!state.currentUser) text = expanded ? "You're offline. Connect to the internet to sign in." : "Offline";
+      else text = expanded
+        ? "You're offline. Your progress is saved on this device and will sync when you're back online." + (waiting ? ` (${waiting})` : '')
+        : 'Offline' + (waiting ? ` · ${waiting}` : '');
+    } else if (off.authLost || (!state.currentUser && offPendingCount() > 0 && off.profile && off.failN === 0 && off.authLost)) {
+      mode = 'error'; text = 'Session expired — sign in to sync your offline progress.';
+    } else if (state.currentUser && off.recovering && (off.syncing || pending > 0)) {
+      mode = 'syncing'; text = 'Back online, syncing…' + (waiting ? ` (${waiting})` : '');
+    } else if (state.currentUser && off.failN > 0 && pending > 0) {
+      mode = 'error'; text = `Couldn't sync yet — ${waiting}. Retrying…`;
+    } else if (state.currentUser && Date.now() < off.syncedUntil) {
+      mode = 'synced'; text = 'Synced ✓';
+    }
+    if (!mode) { el.className = 'net-chip'; return; }
+    el.className = 'net-chip show ' + mode + (expanded || mode !== 'offline' ? '' : ' compact');
+    el.querySelector('.net-text').textContent = text;
+  }
+
   // If the player already has an online session on this browser, restore it
   // and refresh the UI that depends on account state once it's back.
+  offInit();
   restoreSessionOnLoad().then(async () => {
     if (state.currentUser) {
-      await cloudStartSafe(false);
+      if (off.localRestore) cloudStartOffline(); else await cloudStartSafe(false);
       renderAccountUI();
       renderResumeMazeButton();
       renderAchievements();
@@ -12684,7 +13547,9 @@
       // session shouldn't be stranded on the sign-in screen — move them
       // straight on, same as a fresh sign-in.
       enterGameOrSetup();
+      if (offPendingCount() > 0 || off.localRestore) offSyncSoon(1200);
     }
+    offRenderChip();
   });
 
   // Every visit — including challenge links — starts at sign-in now, so a
@@ -12700,10 +13565,16 @@
   // Update this link whenever you publish a new release on GitHub.
   var APK_URL = 'https://github.com/sdv-chess/Maze-Game-Website/releases/download/v1.0/DeepDelve-v1.0.apk';
 
-  // Service worker (PWA) — skipped inside the real app.
-  if (!window.Capacitor && 'serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
+  // Service worker — offline mode. Runs in browsers, the installed PWA and inside the
+  // Capacitor Android app (the app loads the live site, so the worker caches it).
+  if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
     window.addEventListener('load', function () {
-      navigator.serviceWorker.register('sw.js').catch(function () { /* still works as a plain site */ });
+      navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(function (reg) {
+        // Look for a newer sw.js whenever the app returns to the foreground.
+        document.addEventListener('visibilitychange', function () {
+          if (!document.hidden) { try { reg.update(); } catch (e) { /* ignore */ } }
+        });
+      }).catch(function () { /* still works as a plain site */ });
     });
   }
 
