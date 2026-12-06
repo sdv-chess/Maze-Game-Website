@@ -191,6 +191,10 @@
 
   @media (max-width: 720px) { .layout { grid-template-columns: minmax(0, 1fr); } }
   .layout > *, .maze-panel, .maze-frame, .maze-scroll { min-width: 0; }
+  @media (max-width: 720px) {
+    .maze-panel { padding: 8px; gap: 12px; }
+    .maze-scroll { max-height: 72vh; }
+  }
   .maze-panel { max-width: 100%; box-sizing: border-box; }
 
   /* On laptop/desktop-sized viewports the .wrap above grows, so widen the
@@ -1149,7 +1153,14 @@
   .replay-legend { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; font-size: 10.5px; color: var(--text-muted); }
   .replay-legend span.swatch { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 4px; vertical-align: middle; }
   .replay-close-row { margin-top: 14px; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
-  #shareOverlay { z-index: 70; }  /* sits above the replay/review overlay so Share opens on top of it */
+  #shareOverlay { z-index: 70; }
+  #shareOverlay .modal { max-height: calc(100dvh - 24px); overflow-y: auto; }
+  .share-apps { display: flex; flex-wrap: wrap; gap: 6px; justify-content: center; align-items: center; margin-top: 10px; }
+  .share-apps-label { width: 100%; text-align: center; font-size: 11px; color: var(--text-faint); text-transform: uppercase; letter-spacing: 0.08em; }
+  .share-app { cursor: pointer; text-decoration: none; font-size: 12.5px; padding: 7px 12px; border-radius: 999px; border: 1px solid var(--border); color: var(--text); background: var(--panel-2, transparent); }
+  .share-app:hover { border-color: var(--teal); }
+  .app-toast { position: fixed; left: 50%; bottom: 84px; transform: translateX(-50%); background: rgba(20,20,24,0.92); color: #fff; padding: 10px 16px; border-radius: 999px; font-size: 13px; z-index: 200; pointer-events: none; opacity: 0; transition: opacity .2s; }
+  .app-toast.show { opacity: 1; }  /* sits above the replay/review overlay so Share opens on top of it */
 
   /* How to play */
   .modal.help-modal {
@@ -3176,9 +3187,18 @@
     <textarea class="share-text-box" id="shareTextBox" rows="3" readonly></textarea>
     <p class="field-note" id="shareNote"></p>
     <div class="modal-actions">
+      <button class="primary" id="btnShareNative">📤 Share…</button>
       <button class="secondary" id="btnShareDownload">⬇️ Download image</button>
       <button class="secondary" id="btnShareCopyText">📋 Copy text</button>
-      <button class="primary" id="btnShareNative" style="display:none;">Share…</button>
+    </div>
+    <div class="share-apps" id="shareApps">
+      <span class="share-apps-label">Quick share</span>
+      <a class="share-app" data-app="whatsapp" target="_blank" rel="noopener">WhatsApp</a>
+      <a class="share-app" data-app="telegram" target="_blank" rel="noopener">Telegram</a>
+      <a class="share-app" data-app="facebook" target="_blank" rel="noopener">Facebook</a>
+      <a class="share-app" data-app="x" target="_blank" rel="noopener">X</a>
+      <a class="share-app" data-app="sms">SMS</a>
+      <a class="share-app" data-app="email">Email</a>
     </div>
     <div class="modal-actions" style="margin-top:8px;">
       <button class="secondary" id="btnShareClose">Close</button>
@@ -6930,11 +6950,7 @@
     const fitCell = Math.min(fitCellW, fitCellH);
     // Cells never shrink below MIN_LEGIBLE_CELL — instead of squeezing a huge maze
     // down to illegible pixels, the maze-scroll wrapper below lets the player scroll.
-    // On phones the whole maze is fitted to the screen width (smaller cells,
-    // 3px floor) instead of forcing 8px cells that push the page wider than
-    // the device. Only truly enormous mazes fall back to in-maze scrolling.
-    const minCell = window.innerWidth <= 720 ? 3 : MIN_LEGIBLE_CELL;
-    cellSize = Math.min(MAX_CELL, Math.max(minCell, fitCell));
+    cellSize = Math.min(MAX_CELL, Math.max(MIN_LEGIBLE_CELL, fitCell));
     canvas.width = cellSize * state.cols;
     canvas.height = cellSize * state.rows;
 
@@ -10682,42 +10698,89 @@
     openShareForRecord(state.solvedRecords[parseInt(btn.dataset.idx, 10)]);
   });
 
-  document.getElementById('btnShareDownload').addEventListener('click', () => {
-    const link = document.createElement('a');
-    link.download = 'deep-delve-result.png';
-    link.href = shareCanvas.toDataURL('image/png');
-    link.click();
+  function shareBlob() {
+    return new Promise(resolve => shareCanvas.toBlob(resolve, 'image/png'));
+  }
+  function setShareNote(msg, ok) {
+    shareNote.textContent = msg;
+    shareNote.className = ok ? 'field-note success' : 'field-note';
+  }
+
+  // Download: use a Blob URL attached to the DOM (data: URLs and detached
+  // anchors are ignored by several mobile browsers / installed web apps).
+  document.getElementById('btnShareDownload').addEventListener('click', async () => {
+    const blob = await shareBlob();
+    if (!blob) { setShareNote('Could not create the image — try again.', false); return; }
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'deep-delve-result.png';
+    a.rel = 'noopener';
+    a.style.display = 'none';
+    document.body.appendChild(a);
+    if ('download' in a) {
+      a.click();
+      setShareNote('Image saved — check your Downloads or Gallery.', true);
+    } else {
+      window.open(url, '_blank');
+      setShareNote('Image opened in a new tab — press and hold it to save.', true);
+    }
+    setTimeout(() => { a.remove(); URL.revokeObjectURL(url); }, 10000);
   });
 
   document.getElementById('btnShareCopyText').addEventListener('click', async () => {
     try {
       await navigator.clipboard.writeText(shareTextBox.value);
-      shareNote.textContent = 'Result text copied to clipboard.';
-      shareNote.className = 'field-note success';
+      setShareNote('Result text copied to clipboard.', true);
     } catch {
       shareTextBox.select();
-      shareNote.textContent = 'Select and copy the text manually.';
-      shareNote.className = 'field-note';
+      setShareNote('Select and copy the text manually.', false);
     }
   });
 
-  const btnShareNative = document.getElementById('btnShareNative');
-  if (navigator.share) {
-    btnShareNative.style.display = 'inline-block';
-    btnShareNative.addEventListener('click', async () => {
-      try {
-        let filePayload = {};
-        if (navigator.canShare) {
-          const blob = await new Promise(resolve => shareCanvas.toBlob(resolve, 'image/png'));
-          if (blob) {
-            const file = new File([blob], 'deep-delve-result.png', { type: 'image/png' });
-            if (navigator.canShare({ files: [file] })) filePayload = { files: [file] };
-          }
-        }
-        await navigator.share({ text: shareTextBox.value, ...filePayload });
-      } catch (e) { /* user cancelled the share sheet, or it's unsupported here — ignore */ }
-    });
-  }
+  // System share sheet (WhatsApp, Bluetooth, Instagram, Facebook, Nearby
+  // Share, …) with the image attached when the device allows it.
+  document.getElementById('btnShareNative').addEventListener('click', async () => {
+    if (!navigator.share) {
+      setShareNote("This browser can't open the system share sheet — use Quick share below, or Download image.", false);
+      return;
+    }
+    try {
+      const data = { title: 'Deep Delve', text: shareTextBox.value };
+      const blob = await shareBlob();
+      if (blob && navigator.canShare) {
+        const file = new File([blob], 'deep-delve-result.png', { type: 'image/png' });
+        if (navigator.canShare({ files: [file] })) data.files = [file];
+      }
+      await navigator.share(data);
+    } catch (e) {
+      if (e && e.name !== 'AbortError') setShareNote('Sharing was blocked here — try Quick share or Download image.', false);
+    }
+  });
+
+  // Quick-share links (work everywhere, even without the system share sheet).
+  // Web links can only carry text + a link, not the picture.
+  document.getElementById('shareApps').addEventListener('click', (e) => {
+    const a = e.target.closest('.share-app');
+    if (!a) return;
+    const txt = shareTextBox.value;
+    const link = location.origin && location.origin !== 'null' ? location.origin + location.pathname : '';
+    const full = link ? txt + ' ' + link : txt;
+    const q = encodeURIComponent(full);
+    const urls = {
+      whatsapp: 'https://wa.me/?text=' + q,
+      telegram: 'https://t.me/share/url?url=' + encodeURIComponent(link || 'https://') + '&text=' + encodeURIComponent(txt),
+      facebook: 'https://www.facebook.com/sharer/sharer.php?u=' + encodeURIComponent(link || 'https://') + '&quote=' + encodeURIComponent(txt),
+      x: 'https://twitter.com/intent/tweet?text=' + encodeURIComponent(txt) + (link ? '&url=' + encodeURIComponent(link) : ''),
+      sms: 'sms:?&body=' + q,
+      email: 'mailto:?subject=' + encodeURIComponent('My Deep Delve run') + '&body=' + q
+    };
+    const href = urls[a.dataset.app];
+    if (!href) return;
+    e.preventDefault();
+    if (a.dataset.app === 'sms' || a.dataset.app === 'email') location.href = href;
+    else window.open(href, '_blank', 'noopener');
+  });
 
   // ---------- UI wiring: badge details ----------
   const badgeDetailOverlay = document.getElementById('badgeDetailOverlay');
@@ -10947,22 +11010,61 @@
   // into a loop.
   let isRestoringScreenFromHistory = false;
   let hasPushedInitialScreenState = false;
+  let currentScreenName = 'signin';
+  let lastRootBackAt = 0;
 
   function syncScreenHistoryState(name) {
+    currentScreenName = name;
     if (isRestoringScreenFromHistory) return;
     const url = location.pathname + location.search + location.hash;
     if (!hasPushedInitialScreenState) {
       hasPushedInitialScreenState = true;
-      // Replace (rather than push) the entry the page already loaded on,
-      // so opening the app doesn't cost an extra no-op history entry before
-      // the first screen even shows.
-      history.replaceState({ screen: name }, '', url);
+      // The entry the app loaded on becomes a "root" guard, and the first
+      // real screen is pushed on top of it. That way the very first Back
+      // press always has somewhere to land inside the app instead of
+      // closing it straight away.
+      history.replaceState({ root: true }, '', url);
+      history.pushState({ screen: name }, '', url);
     } else if (!history.state || history.state.screen !== name) {
       history.pushState({ screen: name }, '', url);
     }
   }
 
+  function appToast(msg) {
+    let t = document.getElementById('appToast');
+    if (!t) { t = document.createElement('div'); t.id = 'appToast'; t.className = 'app-toast'; document.body.appendChild(t); }
+    t.textContent = msg;
+    t.classList.add('show');
+    clearTimeout(appToast._t);
+    appToast._t = setTimeout(() => t.classList.remove('show'), 1800);
+  }
+
+  // Overlays whose state matters mid-run: Back must not silently dismiss them.
+  const BACK_LOCKED_OVERLAYS = new Set(['winOverlay', 'loseOverlay', 'pauseOverlay', 'confirmOverlay', 'rematchOverlay']);
+
   window.addEventListener('popstate', (e) => {
+    const keepHere = () => history.pushState({ screen: currentScreenName }, '', location.pathname + location.search + location.hash);
+    // 1) An open pop-up (share, replay, shop panels, badge details…) closes first.
+    const open = Array.from(document.querySelectorAll('.overlay.show'));
+    if (open.length) {
+      open.sort((a, b) => (parseInt(getComputedStyle(a).zIndex, 10) || 0) - (parseInt(getComputedStyle(b).zIndex, 10) || 0));
+      const top = open[open.length - 1];
+      keepHere();
+      if (!BACK_LOCKED_OVERLAYS.has(top.id)) {
+        const closeBtn = top.querySelector('[id$="Close"]');
+        if (closeBtn) closeBtn.click(); else top.classList.remove('show');
+      }
+      return;
+    }
+    // 2) Bottom of the app's own history: ask for a second press to exit.
+    if (e.state && e.state.root) {
+      const now = Date.now();
+      if (now - lastRootBackAt < 2000) { history.back(); return; }
+      lastRootBackAt = now;
+      keepHere();
+      appToast('Press back again to exit');
+      return;
+    }
     const target = (e.state && e.state.screen) || 'signin';
     isRestoringScreenFromHistory = true;
     showScreen(target);
