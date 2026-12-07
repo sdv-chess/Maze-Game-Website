@@ -3192,7 +3192,7 @@
       <button class="secondary" id="btnShareCopyText">📋 Copy text</button>
     </div>
     <div class="share-apps" id="shareApps">
-      <span class="share-apps-label">Quick share</span>
+      <span class="share-apps-label">Text-only links (no image)</span>
       <a class="share-app" data-app="whatsapp" target="_blank" rel="noopener">WhatsApp</a>
       <a class="share-app" data-app="telegram" target="_blank" rel="noopener">Telegram</a>
       <a class="share-app" data-app="facebook" target="_blank" rel="noopener">Facebook</a>
@@ -8486,7 +8486,23 @@
   // Kept in sync with renderAchievements() below, since both depend on
   // state.solvedRecords and need refreshing at the same moments (sign in/out,
   // account switch, and right after a win).
+  // Level mode should open on the player's NEXT level (one past the highest
+  // they've solved), not always Level 1. Manually stepping/jumping levels
+  // ("levelPicked") is respected until the account changes.
+  let levelPicked = false;
+  let levelDefaultUser = null;
+  function applyDefaultNextLevel() {
+    if (levelDefaultUser !== state.currentUser) { levelDefaultUser = state.currentUser; levelPicked = false; }
+    if (levelPicked) return;
+    if (state.sizeKey === 'level' && state.started) return;   // mid-run: keep the level being played
+    let hi = 0;
+    try { levelsSolvedSet(state.currentUser ? (state.solvedRecords || []) : []).forEach(l => { if (l > hi) hi = l; }); } catch (e) {}
+    state.level = Math.min(MAX_LEVEL, Math.max(1, hi + 1));
+    if (typeof updateLevelPanel === 'function') updateLevelPanel();
+  }
+
   function updateLevelProgress() {
+    applyDefaultNextLevel();
     const cleared = state.currentUser ? sequentialLevelsCleared(state.solvedRecords) : 0;
     if (levelProgressCount) levelProgressCount.textContent = `${cleared}/${FINAL_LEVEL}`;
     if (levelProgressFill) levelProgressFill.style.width = `${Math.min(100, (cleared / FINAL_LEVEL) * 100)}%`;
@@ -10553,16 +10569,19 @@
 
   // ---------- UI wiring: level mode ----------
   document.getElementById('btnLevelPrev').addEventListener('click', () => {
+    levelPicked = true;
     state.level = Math.max(1, state.level - 1);
     updateLevelPanel();
   });
   document.getElementById('btnLevelNext').addEventListener('click', () => {
+    levelPicked = true;
     state.level = Math.min(MAX_LEVEL, state.level + 1);
     updateLevelPanel();
   });
   document.getElementById('btnLevelJump').addEventListener('click', () => {
     let lv = parseInt(levelJumpInput.value, 10);
     if (isNaN(lv) || lv < 1) lv = 1;
+    levelPicked = true;
     state.level = Math.min(MAX_LEVEL, lv);
     updateLevelPanel();
   });
@@ -10739,22 +10758,38 @@
   });
 
   // System share sheet (WhatsApp, Bluetooth, Instagram, Facebook, Nearby
-  // Share, …) with the image attached when the device allows it.
+  // Share, …). It shares the CARD IMAGE itself. The text is deliberately not
+  // sent alongside: many apps (Instagram, Bluetooth, some WhatsApp builds)
+  // keep only the text when both are given and drop the picture. The caption
+  // is copied to the clipboard instead, ready to paste.
+  async function saveShareImage(blob) {
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url; a.download = 'deep-delve-result.png'; a.style.display = 'none';
+    document.body.appendChild(a); a.click();
+    setTimeout(() => { a.remove(); URL.revokeObjectURL(url); }, 10000);
+  }
   document.getElementById('btnShareNative').addEventListener('click', async () => {
-    if (!navigator.share) {
-      setShareNote("This browser can't open the system share sheet — use Quick share below, or Download image.", false);
+    const blob = await shareBlob();
+    if (!blob) { setShareNote('Could not create the image — try again.', false); return; }
+    const file = new File([blob], 'deep-delve-result.png', { type: 'image/png' });
+    const canFile = !!(navigator.share && navigator.canShare && navigator.canShare({ files: [file] }));
+    if (!canFile) {
+      // This browser can't hand an image to other apps — save it so it can be attached manually.
+      await saveShareImage(blob);
+      setShareNote("This browser can't send the image straight to other apps, so it was saved to your Downloads/Gallery — attach it from there.", false);
       return;
     }
+    // Caption copy is fire-and-forget: awaiting it can stall (permission prompts) and burn the tap's share permission.
+    try { navigator.clipboard.writeText(shareTextBox.value).catch(() => {}); } catch (e) { /* best-effort */ }
     try {
-      const data = { title: 'Deep Delve', text: shareTextBox.value };
-      const blob = await shareBlob();
-      if (blob && navigator.canShare) {
-        const file = new File([blob], 'deep-delve-result.png', { type: 'image/png' });
-        if (navigator.canShare({ files: [file] })) data.files = [file];
-      }
-      await navigator.share(data);
+      await navigator.share({ files: [file], title: 'Deep Delve' });
+      setShareNote('Shared! The caption text is copied if you want to paste it.', true);
     } catch (e) {
-      if (e && e.name !== 'AbortError') setShareNote('Sharing was blocked here — try Quick share or Download image.', false);
+      if (e && e.name !== 'AbortError') {
+        await saveShareImage(blob);
+        setShareNote('Sharing was blocked, so the image was saved to your Downloads/Gallery instead.', false);
+      }
     }
   });
 
@@ -11012,6 +11047,19 @@
   let hasPushedInitialScreenState = false;
   let currentScreenName = 'signin';
   let lastRootBackAt = 0;
+  let historyGuardArmed = false;
+  // Browsers (Chrome/Android, installed PWAs) skip history entries a page adds
+  // before the user has touched it — so the entries created at load don't
+  // count, and the first Back press used to close the app. On the first real
+  // tap we add a fresh root + current-screen pair, which Back honours.
+  function armHistoryGuard() {
+    if (historyGuardArmed) return;
+    historyGuardArmed = true;
+    const url = location.pathname + location.search + location.hash;
+    history.pushState({ root: true }, '', url);
+    history.pushState({ screen: currentScreenName }, '', url);
+  }
+  ['click', 'keydown', 'touchend'].forEach(ev => window.addEventListener(ev, armHistoryGuard, { capture: true, once: false, passive: true }));
 
   function syncScreenHistoryState(name) {
     currentScreenName = name;
@@ -11098,6 +11146,7 @@
     if (name === 'signin') {
       renderAccountUI();
     } else if (name === 'setup') {
+      applyDefaultNextLevel();
       // syncSetupNextButton must run no matter what — wrapped so that if
       // anything else in here throws (e.g. a theme/character rebuild
       // hitting unexpected state right after an account switch), the
