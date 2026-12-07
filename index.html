@@ -1098,6 +1098,18 @@
 
   /* Share card */
   .modal.share-modal { max-width: 460px; }
+  #shareImg {
+    width: 100%;
+    height: auto;
+    border-radius: 10px;
+    border: 1px solid var(--border);
+    display: block;
+    margin-bottom: 14px;
+    background: var(--panel-2);
+    cursor: grab;
+    -webkit-user-drag: element;
+    user-select: none;
+  }
   #shareCanvas {
     width: 100%;
     height: auto;
@@ -3183,7 +3195,9 @@
 <div class="overlay" id="shareOverlay">
   <div class="modal share-modal">
     <h3>🕳️ Share your run</h3>
-    <canvas id="shareCanvas" width="640" height="360"></canvas>
+    <canvas id="shareCanvas" width="640" height="360" style="display:none"></canvas>
+    <img id="shareImg" alt="Your Deep Delve result card" draggable="true" />
+    <p class="field-note" style="text-align:center;margin:-6px 0 12px;">Tip: drag this card straight into a chat window, or long-press it on a phone to save.</p>
     <textarea class="share-text-box" id="shareTextBox" rows="3" readonly></textarea>
     <p class="field-note" id="shareNote"></p>
     <div class="modal-actions">
@@ -3193,11 +3207,12 @@
       <button class="secondary" id="btnShareCopyText">📋 Copy text</button>
     </div>
     <div class="share-apps" id="shareApps">
-      <span class="share-apps-label">Open an app — the card image is copied, just paste it in the chat</span>
-      <a class="share-app" data-app="whatsapp" target="_blank" rel="noopener">WhatsApp</a>
-      <a class="share-app" data-app="telegram" target="_blank" rel="noopener">Telegram</a>
-      <a class="share-app" data-app="facebook" target="_blank" rel="noopener">Facebook</a>
-      <a class="share-app" data-app="x" target="_blank" rel="noopener">X</a>
+      <span class="share-apps-label">Open an app — the card image is copied, then just paste it in the chat</span>
+      <a class="share-app" data-app="whatsapp">WhatsApp</a>
+      <a class="share-app" data-app="instagram">Instagram</a>
+      <a class="share-app" data-app="telegram">Telegram</a>
+      <a class="share-app" data-app="facebook">Messenger</a>
+      <a class="share-app" data-app="x">X</a>
       <a class="share-app" data-app="sms">SMS</a>
       <a class="share-app" data-app="email">Email</a>
     </div>
@@ -6107,6 +6122,14 @@
     sctx.textAlign = 'right';
     sctx.fillText(new Date(record.date || Date.now()).toLocaleDateString(), W - 32, H - 22);
     sctx.textAlign = 'left';
+    // Mirror the finished card into a real <img> so it can be dragged into a chat or long-pressed.
+    shareCanvas.toBlob(b => {
+      if (!b) return;
+      const img = document.getElementById('shareImg');
+      if (img.dataset.url) URL.revokeObjectURL(img.dataset.url);
+      const u = URL.createObjectURL(b);
+      img.dataset.url = u; img.src = u;
+    }, 'image/png');
   }
 
   // ---------- Badge unlock toast ----------
@@ -10813,33 +10836,46 @@
     }
   });
 
-  // Quick-share links (work everywhere, even without the system share sheet).
-  // Web links can only carry text + a link, not the picture.
+  // App buttons. A web page can't push a picture into another app, so each
+  // button (1) copies the card image to the clipboard and (2) opens the app
+  // WITHOUT any prefilled text — prefilled text is what used to get sent on
+  // its own, without the image. The user then pastes the card and sends.
+  const isApplePlatform = /Mac|iPhone|iPad|iPod/.test(navigator.platform || navigator.userAgent || '');
+  const isTouchPhone = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent || '');
+  function openAppOrWeb(scheme, webUrl) {
+    let left = false;
+    const onHide = () => { left = true; };
+    document.addEventListener('visibilitychange', onHide, { once: true });
+    window.addEventListener('blur', onHide, { once: true });
+    location.href = scheme;
+    setTimeout(() => { if (!left && document.visibilityState === 'visible') window.open(webUrl, '_blank', 'noopener'); }, 1400);
+  }
   document.getElementById('shareApps').addEventListener('click', (e) => {
     const a = e.target.closest('.share-app');
     if (!a) return;
-    const txt = shareTextBox.value;
-    const link = location.origin && location.origin !== 'null' ? location.origin + location.pathname : '';
-    const full = link ? txt + ' ' + link : txt;
-    const q = encodeURIComponent(full);
-    const urls = {
-      whatsapp: 'https://wa.me/?text=' + q,
-      telegram: 'https://t.me/share/url?url=' + encodeURIComponent(link || 'https://') + '&text=' + encodeURIComponent(txt),
-      facebook: 'https://www.facebook.com/sharer/sharer.php?u=' + encodeURIComponent(link || 'https://') + '&quote=' + encodeURIComponent(txt),
-      x: 'https://twitter.com/intent/tweet?text=' + encodeURIComponent(txt) + (link ? '&url=' + encodeURIComponent(link) : ''),
-      sms: 'sms:?&body=' + q,
-      email: 'mailto:?subject=' + encodeURIComponent('My Deep Delve run') + '&body=' + q
-    };
-    const href = urls[a.dataset.app];
-    if (!href) return;
     e.preventDefault();
-    // Start the image copy in the same tap (before anything async), then open the app.
-    copyShareImage().then(ok => {
-      setShareNote(ok ? 'Card image copied — paste it into the chat (Ctrl/⌘+V, or long-press → Paste), then send.'
-                      : "Couldn't copy the image here — use Download image, then attach it in the app.", ok);
+    const app = a.dataset.app;
+    // plain caption for channels that carry text (emoji stripped: WhatsApp/SMS mangle some)
+    const plain = shareTextBox.value.replace(/^[^\p{L}\p{N}]+/u, '');
+    // Start the image copy inside the tap (before anything async).
+    const copying = copyShareImage();
+    const pasteKey = isTouchPhone ? 'long-press the message box → Paste' : (isApplePlatform ? '⌘V' : 'Ctrl+V');
+    copying.then(ok => {
+      if (app === 'sms' || app === 'email') {
+        setShareNote(ok ? `Card image copied — in the message, ${isTouchPhone ? 'long-press → Paste' : 'press ' + pasteKey} to add it.` : 'Add the card with Download image.', ok);
+      } else {
+        setShareNote(ok
+          ? `✓ Card image copied. When ${a.textContent} opens, click the message box, press ${pasteKey}, then send.`
+          : "Couldn't copy the image here — use Download image, then attach it in the app.", ok);
+      }
     });
-    if (a.dataset.app === 'sms' || a.dataset.app === 'email') location.href = href;
-    else window.open(href, '_blank', 'noopener');
+    if (app === 'whatsapp') openAppOrWeb('whatsapp://', 'https://web.whatsapp.com/');
+    else if (app === 'instagram') openAppOrWeb('instagram://direct-inbox', 'https://www.instagram.com/direct/inbox/');
+    else if (app === 'telegram') openAppOrWeb('tg://', 'https://web.telegram.org/');
+    else if (app === 'facebook') window.open('https://www.facebook.com/messages/', '_blank', 'noopener');
+    else if (app === 'x') window.open('https://x.com/compose/post', '_blank', 'noopener');
+    else if (app === 'sms') location.href = 'sms:?&body=' + encodeURIComponent(plain);
+    else if (app === 'email') location.href = 'mailto:?subject=' + encodeURIComponent('My Deep Delve run') + '&body=' + encodeURIComponent(plain);
   });
 
   // ---------- UI wiring: badge details ----------
