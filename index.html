@@ -1167,6 +1167,10 @@
   .replay-close-row { margin-top: 14px; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
   #shareOverlay { z-index: 70; }
   #shareOverlay .modal { max-height: calc(100dvh - 24px); overflow-y: auto; }
+  .share-steps { margin: 0 0 12px; padding: 12px 14px; border: 1px solid var(--teal); border-radius: 12px; background: rgba(58,219,196,0.07); font-size: 13px; line-height: 1.55; text-align: left; }
+  .share-steps ol { margin: 6px 0 8px 18px; padding: 0; }
+  .share-steps b { color: var(--teal); }
+  .share-steps button { margin-top: 4px; padding: 7px 12px; font-size: 12.5px; }
   .share-apps { display: flex; flex-wrap: wrap; gap: 6px; justify-content: center; align-items: center; margin-top: 10px; }
   .share-apps-label { width: 100%; text-align: center; font-size: 11px; color: var(--text-faint); text-transform: uppercase; letter-spacing: 0.08em; }
   .share-app { cursor: pointer; text-decoration: none; font-size: 12.5px; padding: 7px 12px; border-radius: 999px; border: 1px solid var(--border); color: var(--text); background: var(--panel-2, transparent); }
@@ -3200,6 +3204,7 @@
     <p class="field-note" style="text-align:center;margin:-6px 0 12px;">Tip: drag this card straight into a chat window, or long-press it on a phone to save.</p>
     <textarea class="share-text-box" id="shareTextBox" rows="3" readonly></textarea>
     <p class="field-note" id="shareNote"></p>
+    <div class="share-steps" id="shareSteps" style="display:none;"></div>
     <div class="modal-actions">
       <button class="primary" id="btnShareNative">📤 Share…</button>
       <button class="secondary" id="btnShareDownload">⬇️ Download image</button>
@@ -10730,6 +10735,7 @@
     shareTextBox.value = buildShareText(record);
     shareNote.textContent = '';
     shareNote.className = 'field-note';
+    document.getElementById('shareSteps').style.display = 'none';
     shareOverlay.classList.add('show');
   }
   document.getElementById('btnReplayShare').addEventListener('click', () => {
@@ -10850,6 +10856,22 @@
     location.href = scheme;
     setTimeout(() => { if (!left && document.visibilityState === 'visible') window.open(webUrl, '_blank', 'noopener'); }, 1400);
   }
+  // Big, unmissable instructions: the app opens but NOTHING is sent until the
+  // card is pasted into the chat and Send is pressed.
+  function showShareSteps(ok, appName, pasteKey, app) {
+    const box = document.getElementById('shareSteps');
+    if (!ok) { box.style.display = 'none'; return; }
+    const where = (app === 'sms' || app === 'email') ? 'the message' : `a chat in ${appName}`;
+    box.innerHTML = `<b>✓ Card image copied.</b> It is <b>not sent yet</b> — finish in ${appName}:
+      <ol><li>Switch to ${appName} and open ${where}.</li>
+      <li>Click the message box, then press <b>${pasteKey}</b> — the card appears as a picture.</li>
+      <li>Press <b>Send</b>.</li></ol>
+      Nothing pasted? <button class="secondary" id="btnStepsRecopy" type="button">🖼️ Copy image again</button>
+      <button class="secondary" id="btnStepsDownload" type="button">⬇️ Download instead</button>`;
+    box.style.display = 'block';
+    document.getElementById('btnStepsRecopy').onclick = () => document.getElementById('btnShareCopyImage').click();
+    document.getElementById('btnStepsDownload').onclick = () => document.getElementById('btnShareDownload').click();
+  }
   document.getElementById('shareApps').addEventListener('click', (e) => {
     const a = e.target.closest('.share-app');
     if (!a) return;
@@ -10861,6 +10883,7 @@
     const copying = copyShareImage();
     const pasteKey = isTouchPhone ? 'long-press the message box → Paste' : (isApplePlatform ? '⌘V' : 'Ctrl+V');
     copying.then(ok => {
+      showShareSteps(ok, a.textContent, pasteKey, app);
       if (app === 'sms' || app === 'email') {
         setShareNote(ok ? `Card image copied — in the message, ${isTouchPhone ? 'long-press → Paste' : 'press ' + pasteKey} to add it.` : 'Add the card with Download image.', ok);
       } else {
