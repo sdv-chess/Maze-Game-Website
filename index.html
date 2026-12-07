@@ -10683,6 +10683,8 @@
     shareTextBox.value = buildShareText(state.lastWinRecord);
     shareNote.textContent = '';
     shareNote.className = 'field-note';
+    const appsRow = document.getElementById('shareApps');
+    if (appsRow) appsRow.style.display = getNativeSharePlugins() ? 'none' : '';
     shareOverlay.classList.add('show');
   });
   document.getElementById('btnShareClose').addEventListener('click', () => shareOverlay.classList.remove('show'));
@@ -10737,6 +10739,8 @@
     shareNote.className = 'field-note';
     document.getElementById('shareSteps').style.display = 'none';
     shareOverlay.classList.add('show');
+    const appsRow = document.getElementById('shareApps');
+    if (appsRow) appsRow.style.display = getNativeSharePlugins() ? 'none' : '';
   }
   document.getElementById('btnReplayShare').addEventListener('click', () => {
     if (replayState) openShareForRecord(replayState.record);
@@ -10814,9 +10818,51 @@
     document.body.appendChild(a); a.click();
     setTimeout(() => { a.remove(); URL.revokeObjectURL(url); }, 10000);
   }
+  // ---- Native Android/iOS app (Capacitor): the WebView has no Web Share API for
+  // files, so hand the card to the real OS share sheet via the Share + Filesystem plugins.
+  function getNativeSharePlugins() {
+    try {
+      const C = window.Capacitor;
+      if (!C || !(typeof C.isNativePlatform === 'function' ? C.isNativePlatform() : false)) return null;
+      const P = C.Plugins || {};
+      return (P.Share && P.Filesystem) ? P : null;
+    } catch (e) { return null; }
+  }
+  function blobToBase64(blob) {
+    return new Promise((resolve, reject) => {
+      const r = new FileReader();
+      r.onload = () => resolve(String(r.result).split(',')[1]);
+      r.onerror = reject;
+      r.readAsDataURL(blob);
+    });
+  }
+  async function shareCardNatively(blob, P) {
+    const data = await blobToBase64(blob);
+    const written = await P.Filesystem.writeFile({ path: 'deep-delve-result-' + Date.now() + '.png', data, directory: 'CACHE' });
+    await P.Share.share({
+      title: 'Deep Delve',
+      text: shareTextBox.value,          // becomes the caption in WhatsApp etc.
+      files: [written.uri],
+      dialogTitle: 'Share your run'
+    });
+  }
   document.getElementById('btnShareNative').addEventListener('click', async () => {
     const blob = await shareBlob();
     if (!blob) { setShareNote('Could not create the image — try again.', false); return; }
+    const nativeP = getNativeSharePlugins();
+    if (nativeP) {
+      try {
+        await shareCardNatively(blob, nativeP);
+        setShareNote('Shared!', true);
+      } catch (e) {
+        const msg = String((e && (e.message || e.errorMessage)) || e);
+        if (!/cancel/i.test(msg)) {
+          await saveShareImage(blob);
+          setShareNote('Could not open the share sheet (' + msg + '). The image was saved instead.', false);
+        }
+      }
+      return;
+    }
     const file = new File([blob], 'deep-delve-result.png', { type: 'image/png' });
     const canFile = !!(navigator.share && navigator.canShare && navigator.canShare({ files: [file] }));
     if (!canFile) {
@@ -10877,6 +10923,7 @@
     if (!a) return;
     e.preventDefault();
     const app = a.dataset.app;
+    if (getNativeSharePlugins()) { document.getElementById('btnShareNative').click(); return; }
     // plain caption for channels that carry text (emoji stripped: WhatsApp/SMS mangle some)
     const plain = shareTextBox.value.replace(/^[^\p{L}\p{N}]+/u, '');
     // Start the image copy inside the tap (before anything async).
