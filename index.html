@@ -3189,10 +3189,11 @@
     <div class="modal-actions">
       <button class="primary" id="btnShareNative">📤 Share…</button>
       <button class="secondary" id="btnShareDownload">⬇️ Download image</button>
+      <button class="secondary" id="btnShareCopyImage">🖼️ Copy image</button>
       <button class="secondary" id="btnShareCopyText">📋 Copy text</button>
     </div>
     <div class="share-apps" id="shareApps">
-      <span class="share-apps-label">Text-only links (no image)</span>
+      <span class="share-apps-label">Open an app — the card image is copied, just paste it in the chat</span>
       <a class="share-app" data-app="whatsapp" target="_blank" rel="noopener">WhatsApp</a>
       <a class="share-app" data-app="telegram" target="_blank" rel="noopener">Telegram</a>
       <a class="share-app" data-app="facebook" target="_blank" rel="noopener">Facebook</a>
@@ -5994,7 +5995,7 @@
       ? `Level ${record.level} (${record.cols}×${record.rows})`
       : `${SHARE_SIZE_LABELS[record.sizeKey] || 'a maze'} (${record.cols}×${record.rows})`;
     const cleanLine = record.clean ? ' — no dead ends, flawless run!' : '';
-    return `🕳️ Deep Delve — solved ${sizeLabel} in ${m}:${s} (${record.moves} moves)${cleanLine} Can you beat it?`;
+    return `⛏️ Deep Delve — solved ${sizeLabel} in ${m}:${s} (${record.moves} moves)${cleanLine} Can you beat it?`;
   }
 
   function renderShareCard(record, thumbSource) {
@@ -10725,6 +10726,21 @@
     shareNote.className = ok ? 'field-note success' : 'field-note';
   }
 
+  // Copy the card IMAGE to the clipboard so it can be pasted (Ctrl/Cmd+V or
+  // long-press → Paste) straight into WhatsApp, Telegram, Instagram, etc.
+  // Web links such as wa.me can only carry text, never a picture.
+  function copyShareImage() {
+    try {
+      if (!navigator.clipboard || !navigator.clipboard.write || typeof ClipboardItem === 'undefined') return Promise.resolve(false);
+      const item = new ClipboardItem({ 'image/png': shareBlob() });
+      return navigator.clipboard.write([item]).then(() => true, () => false);
+    } catch (e) { return Promise.resolve(false); }
+  }
+  document.getElementById('btnShareCopyImage').addEventListener('click', async () => {
+    const ok = await copyShareImage();
+    setShareNote(ok ? 'Card image copied — paste it into any chat (Ctrl/⌘+V, or long-press → Paste).' : "This browser won't copy images — use Download image instead.", ok);
+  });
+
   // Download: use a Blob URL attached to the DOM (data: URLs and detached
   // anchors are ignored by several mobile browsers / installed web apps).
   document.getElementById('btnShareDownload').addEventListener('click', async () => {
@@ -10775,9 +10791,13 @@
     const file = new File([blob], 'deep-delve-result.png', { type: 'image/png' });
     const canFile = !!(navigator.share && navigator.canShare && navigator.canShare({ files: [file] }));
     if (!canFile) {
-      // This browser can't hand an image to other apps — save it so it can be attached manually.
+      // This browser can't hand an image to other apps (typical on desktop):
+      // copy the image to the clipboard and also save it, so it can be pasted/attached.
+      const copied = await copyShareImage();
       await saveShareImage(blob);
-      setShareNote("This browser can't send the image straight to other apps, so it was saved to your Downloads/Gallery — attach it from there.", false);
+      setShareNote(copied
+        ? 'Card image copied and saved — paste it into the chat (Ctrl/⌘+V) or attach the saved file.'
+        : "This browser can't send the image straight to other apps, so it was saved to your Downloads — attach it from there.", copied);
       return;
     }
     // Caption copy is fire-and-forget: awaiting it can stall (permission prompts) and burn the tap's share permission.
@@ -10813,6 +10833,11 @@
     const href = urls[a.dataset.app];
     if (!href) return;
     e.preventDefault();
+    // Start the image copy in the same tap (before anything async), then open the app.
+    copyShareImage().then(ok => {
+      setShareNote(ok ? 'Card image copied — paste it into the chat (Ctrl/⌘+V, or long-press → Paste), then send.'
+                      : "Couldn't copy the image here — use Download image, then attach it in the app.", ok);
+    });
     if (a.dataset.app === 'sms' || a.dataset.app === 'email') location.href = href;
     else window.open(href, '_blank', 'noopener');
   });
